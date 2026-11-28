@@ -22,6 +22,7 @@ import {
   Clock,
   BarChart2,
 } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
 import { ChatMessage } from '../../types';
 import { formatTimeShort } from '../../utils/format';
 import { formatFileSize, resolveMediaUrl } from '../../utils/media';
@@ -185,8 +186,11 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
   const isSpoilerHidden = Boolean(message.isSpoiler && !spoilerRevealed && !message.deletedForEveryone);
 
   return (
-    <div
+    <motion.div
       id={`msg-${message.id}`}
+      initial={{ opacity: 0, x: isMe ? 18 : -18, y: 6, scale: 0.96 }}
+      animate={{ opacity: 1, x: 0, y: 0, scale: 1 }}
+      transition={{ type: 'spring', stiffness: 420, damping: 32 }}
       className={`group flex flex-col ${isMe ? 'items-end' : 'items-start'}`}
       onMouseLeave={() => {
         setShowActions(false);
@@ -200,8 +204,8 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
               ? 'p-1 bg-transparent text-[var(--text-primary)]'
               : `${paddingClass} ${radiusClass} ${
                   isMe
-                    ? 'bg-[var(--bubble-out)] text-[var(--bubble-out-text)]'
-                    : 'bg-[var(--bubble-in)] text-[var(--bubble-in-text)] border border-[var(--border-subtle)]'
+                    ? 'sc-bubble-out bg-[var(--bubble-out)] text-[var(--bubble-out-text)]'
+                    : 'sc-bubble-in bg-[var(--bubble-in)] text-[var(--bubble-in-text)] border border-[var(--border-subtle)]'
                 }`
           }`}
         >
@@ -642,107 +646,121 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
               ···
             </button>
 
-            {showReactions && (
-              <div
-                className={`absolute bottom-8 z-30 flex items-center gap-1 p-1.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] shadow-xl ${
-                  isMe ? 'right-0' : 'left-0'
-                }`}
-              >
-                {QUICK_EMOJIS.map((em) => (
-                  <button
-                    key={em}
-                    type="button"
-                    onClick={() => {
-                      onReact(message, em);
-                      setShowReactions(false);
-                    }}
-                    className="w-7 h-7 rounded-lg hover:bg-[var(--bg-secondary)] flex items-center justify-center text-sm"
-                  >
-                    {em}
-                  </button>
-                ))}
-              </div>
-            )}
+            <AnimatePresence>
+              {showReactions && (
+                <motion.div
+                  initial={{ opacity: 0, scale: 0.86, y: 6 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.86, y: 4 }}
+                  transition={{ type: 'spring', stiffness: 480, damping: 28 }}
+                  className={`absolute bottom-8 z-30 flex items-center gap-1 p-1.5 rounded-xl glass-elevated bg-[var(--bg-elevated)] border border-[var(--border-subtle)] shadow-xl ${
+                    isMe ? 'right-0' : 'left-0'
+                  }`}
+                >
+                  {QUICK_EMOJIS.map((em) => (
+                    <motion.button
+                      key={em}
+                      type="button"
+                      whileHover={{ scale: 1.28, y: -2 }}
+                      whileTap={{ scale: 0.88 }}
+                      onClick={() => {
+                        onReact(message, em);
+                        setShowReactions(false);
+                      }}
+                      className="w-7 h-7 rounded-lg hover:bg-[var(--bg-secondary)] flex items-center justify-center text-sm"
+                    >
+                      {em}
+                    </motion.button>
+                  ))}
+                </motion.div>
+              )}
+            </AnimatePresence>
 
-            {showActions && (
-              <div
-                className={`absolute bottom-8 z-30 w-44 py-1.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] shadow-xl text-xs ${
-                  isMe ? 'right-0' : 'left-0'
-                }`}
-              >
-                <button
-                  type="button"
-                  onClick={handleCopy}
-                  className="w-full px-3 py-2 flex items-center gap-2 hover:bg-[var(--bg-secondary)] text-left"
+            <AnimatePresence>
+              {showActions && (
+                <motion.div
+                  initial={{ opacity: 0, scale: 0.9, y: 6 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.92, y: 4 }}
+                  transition={{ type: 'spring', stiffness: 460, damping: 30 }}
+                  className={`absolute bottom-8 z-30 w-44 py-1.5 rounded-xl glass-elevated bg-[var(--bg-elevated)] border border-[var(--border-subtle)] shadow-xl text-xs ${
+                    isMe ? 'right-0' : 'left-0'
+                  }`}
                 >
-                  <Copy className="w-3.5 h-3.5" /> Copy text
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onForward(message);
-                    setShowActions(false);
-                  }}
-                  className="w-full px-3 py-2 flex items-center gap-2 hover:bg-[var(--bg-secondary)] text-left"
-                >
-                  <CornerUpRight className="w-3.5 h-3.5" /> Forward
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onTogglePin(message);
-                    setShowActions(false);
-                  }}
-                  className="w-full px-3 py-2 flex items-center gap-2 hover:bg-[var(--bg-secondary)] text-left"
-                >
-                  <Pin className="w-3.5 h-3.5" /> {message.isPinned ? 'Unpin' : 'Pin message'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onToggleStar(message);
-                    setShowActions(false);
-                  }}
-                  className="w-full px-3 py-2 flex items-center gap-2 hover:bg-[var(--bg-secondary)] text-left"
-                >
-                  <Star className="w-3.5 h-3.5" /> {isStarred ? 'Unstar' : 'Star message'}
-                </button>
-                {isMe && message.mediaType === 'text' && (
+                  <button
+                    type="button"
+                    onClick={handleCopy}
+                    className="no-btn-lift w-full px-3 py-2 flex items-center gap-2 hover:bg-[var(--bg-secondary)] text-left"
+                  >
+                    <Copy className="w-3.5 h-3.5" /> Copy text
+                  </button>
                   <button
                     type="button"
                     onClick={() => {
-                      onEdit(message);
+                      onForward(message);
                       setShowActions(false);
                     }}
-                    className="w-full px-3 py-2 flex items-center gap-2 hover:bg-[var(--bg-secondary)] text-left"
+                    className="no-btn-lift w-full px-3 py-2 flex items-center gap-2 hover:bg-[var(--bg-secondary)] text-left"
                   >
-                    <Edit2 className="w-3.5 h-3.5" /> Edit
+                    <CornerUpRight className="w-3.5 h-3.5" /> Forward
                   </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    onDeleteForMe(message);
-                    setShowActions(false);
-                  }}
-                  className="w-full px-3 py-2 flex items-center gap-2 hover:bg-[var(--bg-secondary)] text-left"
-                >
-                  <Trash2 className="w-3.5 h-3.5" /> Delete for me
-                </button>
-                {isMe && (
                   <button
                     type="button"
                     onClick={() => {
-                      onDeleteForEveryone(message);
+                      onTogglePin(message);
                       setShowActions(false);
                     }}
-                    className="w-full px-3 py-2 flex items-center gap-2 hover:bg-red-500/10 text-red-400 text-left"
+                    className="no-btn-lift w-full px-3 py-2 flex items-center gap-2 hover:bg-[var(--bg-secondary)] text-left"
                   >
-                    <Trash2 className="w-3.5 h-3.5" /> Delete for everyone
+                    <Pin className="w-3.5 h-3.5" /> {message.isPinned ? 'Unpin' : 'Pin message'}
                   </button>
-                )}
-              </div>
-            )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onToggleStar(message);
+                      setShowActions(false);
+                    }}
+                    className="no-btn-lift w-full px-3 py-2 flex items-center gap-2 hover:bg-[var(--bg-secondary)] text-left"
+                  >
+                    <Star className="w-3.5 h-3.5" /> {isStarred ? 'Unstar' : 'Star message'}
+                  </button>
+                  {isMe && message.mediaType === 'text' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onEdit(message);
+                        setShowActions(false);
+                      }}
+                      className="no-btn-lift w-full px-3 py-2 flex items-center gap-2 hover:bg-[var(--bg-secondary)] text-left"
+                    >
+                      <Edit2 className="w-3.5 h-3.5" /> Edit
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onDeleteForMe(message);
+                      setShowActions(false);
+                    }}
+                    className="no-btn-lift w-full px-3 py-2 flex items-center gap-2 hover:bg-[var(--bg-secondary)] text-left"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" /> Delete for me
+                  </button>
+                  {isMe && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onDeleteForEveryone(message);
+                        setShowActions(false);
+                      }}
+                      className="no-btn-lift w-full px-3 py-2 flex items-center gap-2 hover:bg-red-500/10 text-red-400 text-left"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" /> Delete for everyone
+                    </button>
+                  )}
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
         )}
       </div>
@@ -753,23 +771,25 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
           {reactionEntries.map(([emoji, uids]) => {
             const reacted = uids.includes(currentUid);
             return (
-              <button
+              <motion.button
                 key={emoji}
                 type="button"
+                whileHover={{ scale: 1.12 }}
+                whileTap={{ scale: 0.88 }}
                 onClick={() => onReact(message, emoji)}
                 className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-xs border transition ${
                   reacted
-                    ? 'bg-[var(--accent)]/15 border-[var(--accent)] text-[var(--text-primary)]'
+                    ? 'bg-[var(--accent)]/15 border-[var(--accent)] text-[var(--text-primary)] shadow-[0_0_10px_-3px_var(--glow-soft)]'
                     : 'bg-[var(--bg-secondary)] border-[var(--border-subtle)] text-[var(--text-secondary)]'
                 }`}
               >
                 <span>{emoji}</span>
                 <span className="tabular-nums text-[10px]">{uids.length}</span>
-              </button>
+              </motion.button>
             );
           })}
         </div>
       )}
-    </div>
+    </motion.div>
   );
 };

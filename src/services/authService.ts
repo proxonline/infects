@@ -39,10 +39,10 @@ export const DEFAULT_USER_SETTINGS: UserSettings = {
     groupInvites: 'everyone',
   },
   appearance: {
-    theme: 'dark',
+    theme: 'amethyst-noir',
     fontSize: 'medium',
     density: 'comfortable',
-    wallpaper: 'obsidian',
+    wallpaper: 'amethyst-nebula',
     bubbleStyle: 'rounded',
     reducedMotion: false,
   },

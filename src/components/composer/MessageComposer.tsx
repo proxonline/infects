@@ -18,6 +18,7 @@ import {
   EyeOff,
   Wand2,
 } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
 import { ChatMessage, MessageEffectType, PollData, PublicUser } from '../../types';
 import { VoiceRecorder } from './VoiceRecorder';
 import { MediaExtrasPicker, ExtrasTab } from './MediaExtrasPicker';
@@ -480,90 +481,98 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({
               <Paperclip className="w-5 h-5" />
             </button>
 
-            {showAttachMenu && (
-              <div className="absolute bottom-12 left-0 z-30 w-52 py-1.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] shadow-2xl text-xs">
-                <button
-                  type="button"
-                  onClick={() => imageInputRef.current?.click()}
-                  className="w-full px-3.5 py-2.5 flex items-center gap-2.5 hover:bg-[var(--bg-secondary)] text-left"
+            <AnimatePresence>
+              {showAttachMenu && (
+                <motion.div
+                  initial={{ opacity: 0, y: 10, scale: 0.94 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: 8, scale: 0.94 }}
+                  transition={{ type: 'spring', stiffness: 450, damping: 30 }}
+                  className="absolute bottom-12 left-0 z-30 w-52 py-1.5 rounded-xl glass-elevated bg-[var(--bg-elevated)] border border-[var(--border-subtle)] shadow-2xl text-xs"
                 >
-                  <ImageIcon className="w-4 h-4 text-[var(--accent)]" /> Photo
-                </button>
-                <button
-                  type="button"
-                  onClick={() => videoInputRef.current?.click()}
-                  className="w-full px-3.5 py-2.5 flex items-center gap-2.5 hover:bg-[var(--bg-secondary)] text-left"
-                >
-                  <Video className="w-4 h-4 text-[var(--accent)]" /> Video
-                </button>
-                <button
-                  type="button"
-                  onClick={() => audioInputRef.current?.click()}
-                  className="w-full px-3.5 py-2.5 flex items-center gap-2.5 hover:bg-[var(--bg-secondary)] text-left"
-                >
-                  <Music className="w-4 h-4 text-[var(--accent)]" /> Audio File
-                </button>
-                <button
-                  type="button"
-                  onClick={() => docInputRef.current?.click()}
-                  className="w-full px-3.5 py-2.5 flex items-center gap-2.5 hover:bg-[var(--bg-secondary)] text-left"
-                >
-                  <FileText className="w-4 h-4 text-[var(--accent)]" /> Document
-                </button>
-                <div className="my-1 border-t border-[var(--border-subtle)]" />
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowAttachMenu(false);
-                    setExtrasTab('gif');
-                  }}
-                  className="w-full px-3.5 py-2.5 flex items-center gap-2.5 hover:bg-[var(--bg-secondary)] text-left"
-                >
-                  <Sparkles className="w-4 h-4 text-[var(--accent)]" /> GIF Studio
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowAttachMenu(false);
-                    setExtrasTab('sticker');
-                  }}
-                  className="w-full px-3.5 py-2.5 flex items-center gap-2.5 hover:bg-[var(--bg-secondary)] text-left"
-                >
-                  <Sticker className="w-4 h-4 text-[var(--accent)]" /> Stickers
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowAttachMenu(false);
-                    setExtrasTab('poll');
-                  }}
-                  className="w-full px-3.5 py-2.5 flex items-center gap-2.5 hover:bg-[var(--bg-secondary)] text-left"
-                >
-                  <BarChart2 className="w-4 h-4 text-[var(--accent)]" /> Create Poll
-                </button>
-                <div className="my-1 border-t border-[var(--border-subtle)]" />
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowAttachMenu(false);
-                    onShareLocation();
-                  }}
-                  className="w-full px-3.5 py-2.5 flex items-center gap-2.5 hover:bg-[var(--bg-secondary)] text-left"
-                >
-                  <MapPin className="w-4 h-4 text-[var(--accent)]" /> Location
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowAttachMenu(false);
-                    setShowContactPicker(true);
-                  }}
-                  className="w-full px-3.5 py-2.5 flex items-center gap-2.5 hover:bg-[var(--bg-secondary)] text-left"
-                >
-                  <UserIcon className="w-4 h-4 text-[var(--accent)]" /> Contact
-                </button>
-              </div>
-            )}
+                  <button
+                    type="button"
+                    onClick={() => imageInputRef.current?.click()}
+                    className="no-btn-lift w-full px-3.5 py-2.5 flex items-center gap-2.5 hover:bg-[var(--bg-secondary)] text-left"
+                  >
+                    <ImageIcon className="w-4 h-4 text-[var(--accent)]" /> Photo
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => videoInputRef.current?.click()}
+                    className="no-btn-lift w-full px-3.5 py-2.5 flex items-center gap-2.5 hover:bg-[var(--bg-secondary)] text-left"
+                  >
+                    <Video className="w-4 h-4 text-[var(--accent)]" /> Video
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => audioInputRef.current?.click()}
+                    className="no-btn-lift w-full px-3.5 py-2.5 flex items-center gap-2.5 hover:bg-[var(--bg-secondary)] text-left"
+                  >
+                    <Music className="w-4 h-4 text-[var(--accent)]" /> Audio File
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => docInputRef.current?.click()}
+                    className="no-btn-lift w-full px-3.5 py-2.5 flex items-center gap-2.5 hover:bg-[var(--bg-secondary)] text-left"
+                  >
+                    <FileText className="w-4 h-4 text-[var(--accent)]" /> Document
+                  </button>
+                  <div className="my-1 border-t border-[var(--border-subtle)]" />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowAttachMenu(false);
+                      setExtrasTab('gif');
+                    }}
+                    className="no-btn-lift w-full px-3.5 py-2.5 flex items-center gap-2.5 hover:bg-[var(--bg-secondary)] text-left"
+                  >
+                    <Sparkles className="w-4 h-4 text-[var(--accent)]" /> GIF Studio
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowAttachMenu(false);
+                      setExtrasTab('sticker');
+                    }}
+                    className="no-btn-lift w-full px-3.5 py-2.5 flex items-center gap-2.5 hover:bg-[var(--bg-secondary)] text-left"
+                  >
+                    <Sticker className="w-4 h-4 text-[var(--accent)]" /> Stickers
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowAttachMenu(false);
+                      setExtrasTab('poll');
+                    }}
+                    className="no-btn-lift w-full px-3.5 py-2.5 flex items-center gap-2.5 hover:bg-[var(--bg-secondary)] text-left"
+                  >
+                    <BarChart2 className="w-4 h-4 text-[var(--accent)]" /> Create Poll
+                  </button>
+                  <div className="my-1 border-t border-[var(--border-subtle)]" />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowAttachMenu(false);
+                      onShareLocation();
+                    }}
+                    className="no-btn-lift w-full px-3.5 py-2.5 flex items-center gap-2.5 hover:bg-[var(--bg-secondary)] text-left"
+                  >
+                    <MapPin className="w-4 h-4 text-[var(--accent)]" /> Location
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowAttachMenu(false);
+                      setShowContactPicker(true);
+                    }}
+                    className="no-btn-lift w-full px-3.5 py-2.5 flex items-center gap-2.5 hover:bg-[var(--bg-secondary)] text-left"
+                  >
+                    <UserIcon className="w-4 h-4 text-[var(--accent)]" /> Contact
+                  </button>
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
 
           {/* Emoji / GIF / Stickers Trigger */}
@@ -646,94 +655,131 @@ export const MessageComposer: React.FC<MessageComposerProps> = ({
                     <Wand2 className="w-4 h-4" />
                   </button>
 
-                  {showEffectMenu && (
-                    <div className="absolute bottom-12 right-0 z-30 w-52 py-1.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] shadow-2xl text-xs">
-                      {EFFECTS.map((ef) => (
-                        <button
-                          key={ef.id || 'none'}
-                          type="button"
-                          onClick={() => {
-                            setSelectedEffect(ef.id);
-                            setShowEffectMenu(false);
-                          }}
-                          className={`w-full px-3.5 py-2 text-left hover:bg-[var(--bg-secondary)] ${
-                            selectedEffect === ef.id ? 'text-[var(--accent)] font-semibold' : ''
-                          }`}
-                        >
-                          <div>{ef.label}</div>
-                          <div className="text-[10px] text-[var(--text-secondary)]">{ef.desc}</div>
-                        </button>
-                      ))}
-                    </div>
-                  )}
+                  <AnimatePresence>
+                    {showEffectMenu && (
+                      <motion.div
+                        initial={{ opacity: 0, y: 10, scale: 0.94 }}
+                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                        exit={{ opacity: 0, y: 8, scale: 0.94 }}
+                        transition={{ type: 'spring', stiffness: 450, damping: 30 }}
+                        className="absolute bottom-12 right-0 z-30 w-52 py-1.5 rounded-xl glass-elevated bg-[var(--bg-elevated)] border border-[var(--border-subtle)] shadow-2xl text-xs"
+                      >
+                        {EFFECTS.map((ef) => (
+                          <button
+                            key={ef.id || 'none'}
+                            type="button"
+                            onClick={() => {
+                              setSelectedEffect(ef.id);
+                              setShowEffectMenu(false);
+                            }}
+                            className={`no-btn-lift w-full px-3.5 py-2 text-left hover:bg-[var(--bg-secondary)] ${
+                              selectedEffect === ef.id ? 'text-[var(--accent)] font-semibold' : ''
+                            }`}
+                          >
+                            <div>{ef.label}</div>
+                            <div className="text-[10px] text-[var(--text-secondary)]">{ef.desc}</div>
+                          </button>
+                        ))}
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
                 </>
               )}
             </div>
           )}
 
           {/* Voice Note or Send Button */}
-          {value.trim() || pendingFile ? (
-            <button
-              type="button"
-              onClick={handleSend}
-              disabled={uploadProgress !== null}
-              aria-label="Send message"
-              className="min-h-[42px] min-w-[42px] px-3.5 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] flex items-center justify-center hover:opacity-90 transition disabled:opacity-50"
-            >
-              <Send className="w-4 h-4" />
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setIsVoiceMode(true)}
-              aria-label="Record voice note"
-              title="Record voice note"
-              className="min-h-[42px] min-w-[42px] rounded-xl flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--accent)] hover:bg-[var(--bg-elevated)] transition"
-            >
-              <Mic className="w-5 h-5" />
-            </button>
-          )}
+          <AnimatePresence mode="wait" initial={false}>
+            {value.trim() || pendingFile ? (
+              <motion.button
+                key="send-btn"
+                type="button"
+                initial={{ scale: 0.75, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                exit={{ scale: 0.75, opacity: 0 }}
+                whileHover={{ scale: 1.07 }}
+                whileTap={{ scale: 0.9 }}
+                transition={{ type: 'spring', stiffness: 500, damping: 28 }}
+                onClick={handleSend}
+                disabled={uploadProgress !== null}
+                aria-label="Send message"
+                className="min-h-[42px] min-w-[42px] px-3.5 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] flex items-center justify-center disabled:opacity-50"
+              >
+                <Send className="w-4 h-4" />
+              </motion.button>
+            ) : (
+              <motion.button
+                key="mic-btn"
+                type="button"
+                initial={{ scale: 0.75, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                exit={{ scale: 0.75, opacity: 0 }}
+                whileHover={{ scale: 1.07 }}
+                whileTap={{ scale: 0.9 }}
+                transition={{ type: 'spring', stiffness: 500, damping: 28 }}
+                onClick={() => setIsVoiceMode(true)}
+                aria-label="Record voice note"
+                title="Record voice note"
+                className="min-h-[42px] min-w-[42px] rounded-xl flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--accent)] hover:bg-[var(--bg-elevated)]"
+              >
+                <Mic className="w-5 h-5" />
+              </motion.button>
+            )}
+          </AnimatePresence>
         </div>
       )}
 
       {/* Share Contact Picker Modal */}
-      {showContactPicker && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-          <div className="w-full max-w-sm bg-[var(--bg-secondary)] border border-[var(--border-subtle)] rounded-2xl p-5 space-y-4">
-            <div className="flex items-center justify-between">
-              <h4 className="font-editorial text-lg font-semibold">Share Contact</h4>
-              <button onClick={() => setShowContactPicker(false)} className="p-1">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="max-h-64 overflow-y-auto divide-y divide-[var(--border-subtle)]/50">
-              {availableContacts.length === 0 ? (
-                <p className="text-xs text-[var(--text-secondary)] py-6 text-center">
-                  No contacts available to share.
-                </p>
-              ) : (
-                availableContacts.map((c) => (
-                  <button
-                    key={c.uid}
-                    type="button"
-                    onClick={() => {
-                      onShareContact(c);
-                      setShowContactPicker(false);
-                    }}
-                    className="w-full py-2.5 px-2 flex items-center justify-between text-left hover:bg-[var(--bg-elevated)] rounded-lg"
-                  >
-                    <div>
-                      <p className="text-sm font-medium">{c.displayName}</p>
-                      <p className="text-xs text-[var(--text-secondary)]">@{c.username}</p>
-                    </div>
-                    <span className="text-xs text-[var(--accent)]">Share</span>
-                  </button>
-                ))
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+      <AnimatePresence>
+        {showContactPicker && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-md p-4"
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.93, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 8 }}
+              transition={{ type: 'spring', stiffness: 400, damping: 28 }}
+              className="w-full max-w-sm glass-elevated bg-[var(--bg-secondary)] border border-[var(--border-subtle)] rounded-2xl p-5 space-y-4"
+            >
+              <div className="flex items-center justify-between">
+                <h4 className="font-editorial text-lg font-semibold">Share Contact</h4>
+                <button onClick={() => setShowContactPicker(false)} className="p-1">
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="max-h-64 overflow-y-auto divide-y divide-[var(--border-subtle)]/50">
+                {availableContacts.length === 0 ? (
+                  <p className="text-xs text-[var(--text-secondary)] py-6 text-center">
+                    No contacts available to share.
+                  </p>
+                ) : (
+                  availableContacts.map((c) => (
+                    <button
+                      key={c.uid}
+                      type="button"
+                      onClick={() => {
+                        onShareContact(c);
+                        setShowContactPicker(false);
+                      }}
+                      className="no-btn-lift w-full py-2.5 px-2 flex items-center justify-between text-left hover:bg-[var(--bg-elevated)] rounded-lg"
+                    >
+                      <div>
+                        <p className="text-sm font-medium">{c.displayName}</p>
+                        <p className="text-xs text-[var(--text-secondary)]">@{c.username}</p>
+                      </div>
+                      <span className="text-xs text-[var(--accent)]">Share</span>
+                    </button>
+                  ))
+                )}
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 };

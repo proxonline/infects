@@ -1,6 +1,15 @@
 import React, { useState } from 'react';
-import { Phone, Video, PhoneIncoming, PhoneOutgoing, PhoneMissed, AlertTriangle } from 'lucide-react';
-import { CallSession, PublicUser, ServerCapabilities } from '../../types';
+import {
+  Phone,
+  Video,
+  PhoneIncoming,
+  PhoneOutgoing,
+  PhoneMissed,
+  Users,
+  Sparkles,
+} from 'lucide-react';
+import { motion } from 'motion/react';
+import { CallSession, Conversation, PublicUser } from '../../types';
 import { Avatar } from '../../components/shared/Avatar';
 import { formatDuration, formatTimeShort } from '../../utils/format';
 
@@ -8,16 +17,16 @@ interface CallsPageProps {
   currentUid: string;
   calls: CallSession[];
   contacts: PublicUser[];
-  capabilities: ServerCapabilities | null;
+  groupConversations?: Conversation[];
   onStartDirectCall: (peer: PublicUser, type: 'audio' | 'video') => void;
-  onStartGroupCall: (roomName: string, type: 'audio' | 'video') => void;
+  onStartGroupCall: (roomName: string, type: 'audio' | 'video', groupConv?: Conversation) => void;
 }
 
 export const CallsPage: React.FC<CallsPageProps> = ({
   currentUid,
   calls,
   contacts,
-  capabilities,
+  groupConversations = [],
   onStartDirectCall,
   onStartGroupCall,
 }) => {
@@ -32,7 +41,12 @@ export const CallsPage: React.FC<CallsPageProps> = ({
     return true;
   });
 
-  const livekitReady = Boolean(capabilities?.livekit?.configured);
+  const handleGenerateRoom = () => {
+    const slug = `room-${Math.random().toString(36).slice(2, 6)}-${Math.random()
+      .toString(36)
+      .slice(2, 5)}`;
+    setGroupRoom(slug);
+  };
 
   return (
     <div className="flex-1 overflow-y-auto p-6 sm:p-10 pb-24 md:pb-10">
@@ -41,15 +55,15 @@ export const CallsPage: React.FC<CallsPageProps> = ({
           <div>
             <h1 className="font-editorial italic text-3xl text-[var(--accent)]">Calls</h1>
             <p className="text-xs text-[var(--text-secondary)] mt-1">
-              Encrypted 1-to-1 WebRTC calls & LiveKit group rooms
+              Encrypted 1-to-1 and multi-party WebRTC voice &amp; video rooms
             </p>
           </div>
-          <div className="flex items-center gap-1 p-1 rounded-xl bg-[var(--bg-secondary)] border border-[var(--border-subtle)] self-start">
+          <div className="flex items-center gap-1 p-1 rounded-xl glass-card bg-[var(--bg-secondary)] border border-[var(--border-subtle)] self-start">
             <button
               onClick={() => setFilter('all')}
               className={`px-3.5 py-1.5 rounded-lg text-xs font-medium transition ${
                 filter === 'all'
-                  ? 'bg-[var(--bg-elevated)] text-[var(--text-primary)]'
+                  ? 'bg-[var(--bg-elevated)] text-[var(--text-primary)] shadow-sm'
                   : 'text-[var(--text-secondary)]'
               }`}
             >
@@ -59,7 +73,7 @@ export const CallsPage: React.FC<CallsPageProps> = ({
               onClick={() => setFilter('missed')}
               className={`px-3.5 py-1.5 rounded-lg text-xs font-medium transition ${
                 filter === 'missed'
-                  ? 'bg-[var(--bg-elevated)] text-[var(--text-primary)]'
+                  ? 'bg-[var(--bg-elevated)] text-[var(--text-primary)] shadow-sm'
                   : 'text-[var(--text-secondary)]'
               }`}
             >
@@ -68,12 +82,17 @@ export const CallsPage: React.FC<CallsPageProps> = ({
           </div>
         </div>
 
-        {/* Start New 1-to-1 Call */}
+        {/* Start Direct & Group Calls */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-          <div className="p-5 rounded-2xl bg-[var(--bg-secondary)] border border-[var(--border-subtle)] space-y-4">
+          <motion.div
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.25 }}
+            className="p-5 rounded-2xl glass-card bg-[var(--bg-secondary)] border border-[var(--border-subtle)] space-y-4"
+          >
             <h2 className="font-editorial text-xl font-semibold">Start Direct Call</h2>
             <p className="text-xs text-[var(--text-secondary)]">
-              Uses peer-to-peer WebRTC signaling over Firestore with STUN NAT traversal.
+              Peer-to-peer WebRTC voice &amp; video with end-to-end encrypted signaling.
             </p>
             <div className="flex gap-2">
               <select
@@ -88,7 +107,9 @@ export const CallsPage: React.FC<CallsPageProps> = ({
                   </option>
                 ))}
               </select>
-              <button
+              <motion.button
+                whileHover={{ scale: 1.06 }}
+                whileTap={{ scale: 0.92 }}
                 disabled={!selectedContactUid}
                 onClick={() => {
                   const target = contacts.find((c) => c.uid === selectedContactUid);
@@ -98,8 +119,10 @@ export const CallsPage: React.FC<CallsPageProps> = ({
                 className="p-2.5 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] disabled:opacity-40"
               >
                 <Phone className="w-4 h-4" />
-              </button>
-              <button
+              </motion.button>
+              <motion.button
+                whileHover={{ scale: 1.06 }}
+                whileTap={{ scale: 0.92 }}
                 disabled={!selectedContactUid}
                 onClick={() => {
                   const target = contacts.find((c) => c.uid === selectedContactUid);
@@ -109,59 +132,110 @@ export const CallsPage: React.FC<CallsPageProps> = ({
                 className="p-2.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--accent)] disabled:opacity-40"
               >
                 <Video className="w-4 h-4" />
-              </button>
+              </motion.button>
+            </div>
+          </motion.div>
+
+          <motion.div
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.25, delay: 0.05 }}
+            className="p-5 rounded-2xl glass-card bg-[var(--bg-secondary)] border border-[var(--border-subtle)] space-y-4"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-editorial text-xl font-semibold">Group Call Room</h2>
+              <motion.button
+                whileHover={{ scale: 1.04 }}
+                whileTap={{ scale: 0.94 }}
+                type="button"
+                onClick={handleGenerateRoom}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--accent)] hover:border-[var(--accent)]"
+              >
+                <Sparkles className="w-3 h-3" /> New Room
+              </motion.button>
+            </div>
+            <p className="text-xs text-[var(--text-secondary)]">
+              Enter or share any room code to host or join a live multi-party call instantly.
+            </p>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={groupRoom}
+                onChange={(e) => setGroupRoom(e.target.value.replace(/[^a-zA-Z0-9_-]/g, ''))}
+                placeholder="room-executive-sync"
+                className="flex-1 bg-[var(--bg-primary)] border border-[var(--border-subtle)] rounded-xl px-3 py-2 text-xs"
+              />
+              <motion.button
+                whileHover={{ scale: 1.06 }}
+                whileTap={{ scale: 0.92 }}
+                disabled={groupRoom.length < 3}
+                onClick={() => onStartGroupCall(groupRoom, 'audio')}
+                title="Start group voice call"
+                className="p-2.5 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] disabled:opacity-40"
+              >
+                <Phone className="w-4 h-4" />
+              </motion.button>
+              <motion.button
+                whileHover={{ scale: 1.06 }}
+                whileTap={{ scale: 0.92 }}
+                disabled={groupRoom.length < 3}
+                onClick={() => onStartGroupCall(groupRoom, 'video')}
+                title="Start group video call"
+                className="p-2.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--accent)] disabled:opacity-40"
+              >
+                <Video className="w-4 h-4" />
+              </motion.button>
+            </div>
+          </motion.div>
+        </div>
+
+        {/* Quick Group Chat Calls */}
+        {groupConversations.length > 0 && (
+          <div className="space-y-3">
+            <h3 className="text-xs font-medium uppercase tracking-wider text-[var(--text-secondary)] flex items-center gap-2">
+              <Users className="w-3.5 h-3.5 text-[var(--accent)]" />
+              Your Group Chats
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {groupConversations.map((grp) => (
+                <div
+                  key={grp.id}
+                  className="p-4 rounded-2xl glass-card bg-[var(--bg-secondary)] border border-[var(--border-subtle)] flex items-center justify-between gap-3"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <Avatar src={grp.groupPhotoURL} name={grp.groupName || 'Group'} size="md" />
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium truncate">{grp.groupName || 'Group'}</p>
+                      <p className="text-xs text-[var(--text-secondary)]">
+                        {grp.participants.length} members
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <motion.button
+                      whileHover={{ scale: 1.06 }}
+                      whileTap={{ scale: 0.92 }}
+                      onClick={() => onStartGroupCall(grp.id, 'audio', grp)}
+                      title="Voice call group"
+                      className="p-2.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--accent)]"
+                    >
+                      <Phone className="w-4 h-4" />
+                    </motion.button>
+                    <motion.button
+                      whileHover={{ scale: 1.06 }}
+                      whileTap={{ scale: 0.92 }}
+                      onClick={() => onStartGroupCall(grp.id, 'video', grp)}
+                      title="Video call group"
+                      className="p-2.5 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)]"
+                    >
+                      <Video className="w-4 h-4" />
+                    </motion.button>
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
-
-          {/* Group SFU Call Card (Honest LiveKit status) */}
-          <div className="p-5 rounded-2xl bg-[var(--bg-secondary)] border border-[var(--border-subtle)] space-y-4">
-            <h2 className="font-editorial text-xl font-semibold">Group Call (LiveKit SFU)</h2>
-            {livekitReady ? (
-              <>
-                <p className="text-xs text-[var(--text-secondary)]">
-                  Enter a room code to host or join a scalable multi-party call.
-                </p>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    value={groupRoom}
-                    onChange={(e) => setGroupRoom(e.target.value.replace(/[^a-zA-Z0-9_-]/g, ''))}
-                    placeholder="room-executive-sync"
-                    className="flex-1 bg-[var(--bg-primary)] border border-[var(--border-subtle)] rounded-xl px-3 py-2 text-xs"
-                  />
-                  <button
-                    disabled={groupRoom.length < 3}
-                    onClick={() => onStartGroupCall(groupRoom, 'audio')}
-                    className="p-2.5 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] disabled:opacity-40"
-                  >
-                    <Phone className="w-4 h-4" />
-                  </button>
-                  <button
-                    disabled={groupRoom.length < 3}
-                    onClick={() => onStartGroupCall(groupRoom, 'video')}
-                    className="p-2.5 rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--accent)] disabled:opacity-40"
-                  >
-                    <Video className="w-4 h-4" />
-                  </button>
-                </div>
-              </>
-            ) : (
-              <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/25 text-xs text-amber-200 flex items-start gap-2.5">
-                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-400" />
-                <div className="space-y-1">
-                  <p className="font-medium">Group SFU configuration required</p>
-                  <p className="opacity-85 leading-relaxed">
-                    Missing server environment variables:{' '}
-                    <span className="font-mono">
-                      {(capabilities?.livekit?.missing || ['LIVEKIT_URL', 'LIVEKIT_API_KEY', 'LIVEKIT_API_SECRET']).join(', ')}
-                    </span>
-                    . Configure them in Settings Secrets to enable LiveKit group calling.
-                  </p>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
+        )}
 
         {/* Call History */}
         <div className="space-y-3">
@@ -169,7 +243,7 @@ export const CallsPage: React.FC<CallsPageProps> = ({
             Call History
           </h3>
           {visibleCalls.length === 0 ? (
-            <div className="p-10 rounded-2xl bg-[var(--bg-secondary)] border border-[var(--border-subtle)] text-center space-y-2">
+            <div className="p-10 rounded-2xl glass-card bg-[var(--bg-secondary)] border border-[var(--border-subtle)] text-center space-y-2">
               <p className="font-editorial italic text-xl text-[var(--text-secondary)]">
                 No recorded calls yet
               </p>
@@ -178,10 +252,14 @@ export const CallsPage: React.FC<CallsPageProps> = ({
               </p>
             </div>
           ) : (
-            <div className="divide-y divide-[var(--border-subtle)] rounded-2xl bg-[var(--bg-secondary)] border border-[var(--border-subtle)] overflow-hidden">
+            <div className="divide-y divide-[var(--border-subtle)] rounded-2xl glass-card bg-[var(--bg-secondary)] border border-[var(--border-subtle)] overflow-hidden">
               {visibleCalls.map((call) => {
                 const isOutgoing = call.callerId === currentUid;
-                const peerName = isOutgoing ? call.calleeName || 'Member' : call.callerName;
+                const peerName = call.isGroup
+                  ? call.calleeName || 'Group Call'
+                  : isOutgoing
+                  ? call.calleeName || 'Member'
+                  : call.callerName;
                 const peerPhoto = isOutgoing ? call.calleePhotoURL : call.callerPhotoURL;
                 const peerUid = isOutgoing ? call.calleeId : call.callerId;
                 const isMissed = (call.status === 'missed' || call.status === 'rejected') && !isOutgoing;
@@ -203,7 +281,9 @@ export const CallsPage: React.FC<CallsPageProps> = ({
                           ) : (
                             <PhoneIncoming className="w-3.5 h-3.5" />
                           )}
-                          <span className="capitalize">{call.callType}</span>
+                          <span className="capitalize">
+                            {call.isGroup ? `Group ${call.callType}` : call.callType}
+                          </span>
                           <span>·</span>
                           <span>{formatTimeShort(call.createdAt)}</span>
                           {call.durationSeconds ? (
@@ -216,7 +296,7 @@ export const CallsPage: React.FC<CallsPageProps> = ({
                       </div>
                     </div>
 
-                    {peerObj && (
+                    {!call.isGroup && peerObj && (
                       <div className="flex items-center gap-2">
                         <button
                           onClick={() => onStartDirectCall(peerObj, 'audio')}

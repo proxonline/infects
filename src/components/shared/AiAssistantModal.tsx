@@ -1,5 +1,6 @@
 import React, { useState, useRef } from 'react';
 import { X, Sparkles, Send, Image as ImageIcon, AlertCircle, Paperclip, Copy, Check } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
 import { auth } from '../../firebase';
 import { fileToBase64 } from '../../utils/media';
 import { fetchApiJson } from '../../utils/http';
@@ -34,8 +35,6 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
   const [resultImage, setResultImage] = useState('');
   const [copied, setCopied] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-
-  if (!open) return null;
 
   const geminiConfigured = capabilities ? capabilities.geminiConfigured : true;
 
@@ -101,52 +100,76 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-[85] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
-      <div className="w-full max-w-xl bg-[var(--bg-secondary)] border border-[var(--border-subtle)] rounded-2xl p-6 space-y-5 shadow-2xl max-h-[90vh] flex flex-col">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <Sparkles className="w-5 h-5 text-[var(--accent)]" />
-            <h3 className="font-editorial text-2xl font-semibold">Simple Chat Intelligence</h3>
-          </div>
-          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-[var(--bg-elevated)]">
-            <X className="w-4 h-4" />
-          </button>
-        </div>
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.2 }}
+          className="fixed inset-0 z-[85] flex items-center justify-center bg-black/75 backdrop-blur-md p-4"
+        >
+          <motion.div
+            initial={{ opacity: 0, scale: 0.93, y: 14 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.95, y: 8 }}
+            transition={{ type: 'spring', stiffness: 400, damping: 28 }}
+            className="w-full max-w-xl glass-elevated bg-[var(--bg-secondary)] border border-[var(--border-subtle)] rounded-2xl p-6 space-y-5 shadow-2xl max-h-[90vh] flex flex-col"
+          >
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <Sparkles className="w-5 h-5 text-[var(--accent)]" />
+                <h3 className="font-editorial text-2xl font-semibold">Simple Chat Intelligence</h3>
+              </div>
+              <motion.button whileTap={{ scale: 0.88 }} onClick={onClose} className="p-1.5 rounded-lg hover:bg-[var(--bg-elevated)]">
+                <X className="w-4 h-4" />
+              </motion.button>
+            </div>
 
-        {!geminiConfigured && (
-          <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/25 text-xs text-amber-200 flex items-start gap-2.5">
-            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-400" />
-            <span>
-              GEMINI_API_KEY is not configured in server secrets. Configure it in Settings Secrets to enable AI features.
-            </span>
-          </div>
-        )}
+            {!geminiConfigured && (
+              <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/25 text-xs text-amber-200 flex items-start gap-2.5">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-400" />
+                <span>
+                  GEMINI_API_KEY is not configured in server secrets. Configure it in Settings Secrets to enable AI features.
+                </span>
+              </div>
+            )}
 
-        {/* Mode Selector */}
-        <div className="grid grid-cols-4 gap-1.5 p-1 rounded-xl bg-[var(--bg-primary)] border border-[var(--border-subtle)] text-xs">
-          {[
-            { id: 'standard', label: 'Standard' },
-            { id: 'deep', label: 'Deep Think' },
-            { id: 'fast', label: 'Fast Draft' },
-            { id: 'image', label: 'Image Studio' },
-          ].map((m) => (
-            <button
-              key={m.id}
-              type="button"
-              onClick={() => {
-                setMode(m.id as AssistantMode);
-                if (m.id === 'image') setAttachedFile(null);
-              }}
-              className={`py-2 rounded-lg font-medium transition ${
-                mode === m.id
-                  ? 'bg-[var(--accent)] text-[var(--accent-contrast)]'
-                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-              }`}
-            >
-              {m.label}
-            </button>
-          ))}
-        </div>
+            {/* Mode Selector */}
+            <div className="grid grid-cols-4 gap-1.5 p-1 rounded-xl bg-[var(--bg-primary)]/70 border border-[var(--border-subtle)] text-xs">
+              {[
+                { id: 'standard', label: 'Standard' },
+                { id: 'deep', label: 'Deep Think' },
+                { id: 'fast', label: 'Fast Draft' },
+                { id: 'image', label: 'Image Studio' },
+              ].map((m) => {
+                const active = mode === m.id;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => {
+                      setMode(m.id as AssistantMode);
+                      if (m.id === 'image') setAttachedFile(null);
+                    }}
+                    className={`relative py-2 rounded-lg font-medium transition ${
+                      active
+                        ? 'text-[var(--accent-contrast)]'
+                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    {active && (
+                      <motion.span
+                        layoutId="aiModePill"
+                        transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                        className="absolute inset-0 rounded-lg bg-[var(--accent)]"
+                      />
+                    )}
+                    <span className="relative z-10">{m.label}</span>
+                  </button>
+                );
+              })}
+            </div>
 
         {mode === 'image' && (
           <div className="flex items-center justify-between text-xs">
@@ -271,8 +294,10 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
               </div>
             </div>
           )}
-        </div>
-      </div>
-    </div>
+            </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 };

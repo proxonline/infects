@@ -14,6 +14,7 @@ import {
   Sparkles,
   BarChart2,
 } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
 import { Channel, ChatMessage, Conversation, MessageMediaType, PublicUser } from '../../types';
 import { formatTimeShort } from '../../utils/format';
 
@@ -115,11 +116,23 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
     return results.sort((a, b) => b.createdAt - a.createdAt).slice(0, 30);
   }, [messagesByConv, queryText, typeFilter, senderFilter, dateFrom, dateTo, currentUid]);
 
-  if (!open) return null;
-
   return (
-    <div className="fixed inset-0 z-[80] flex items-start justify-center bg-black/75 backdrop-blur-sm p-4 sm:pt-14">
-      <div className="w-full max-w-2xl bg-[var(--bg-secondary)] border border-[var(--border-subtle)] rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[85vh]">
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.2 }}
+          className="fixed inset-0 z-[80] flex items-start justify-center bg-black/75 backdrop-blur-md p-4 sm:pt-14"
+        >
+          <motion.div
+            initial={{ opacity: 0, y: -16, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -12, scale: 0.96 }}
+            transition={{ type: 'spring', stiffness: 400, damping: 30 }}
+            className="w-full max-w-2xl glass-elevated bg-[var(--bg-secondary)] border border-[var(--border-subtle)] rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[85vh]"
+          >
         {/* Search Bar */}
         <div className="p-4 border-b border-[var(--border-subtle)] space-y-3">
           <div className="flex items-center gap-3">
@@ -309,7 +322,9 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
               </div>
             )}
         </div>
-      </div>
-    </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 };

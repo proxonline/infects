@@ -131,6 +131,47 @@
         "createdAt": { "type": "integer" }
       },
       "required": ["mediaId", "ownerUid", "index", "data", "createdAt"]
+    },
+    "GroupCallRoom": {
+      "title": "GroupCallRoom",
+      "description": "WebRTC mesh group call room state",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "callType": { "type": "string", "enum": ["audio", "video"] },
+        "hostUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "integer" },
+        "updatedAt": { "type": "integer" }
+      },
+      "required": ["id", "callType", "createdAt", "updatedAt"]
+    },
+    "GroupCallMember": {
+      "title": "GroupCallMember",
+      "description": "Active participant state inside a group call room",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 100 },
+        "photoURL": { "type": "string", "maxLength": 100000 },
+        "callType": { "type": "string", "enum": ["audio", "video"] },
+        "audioMuted": { "type": "boolean" },
+        "videoOff": { "type": "boolean" },
+        "joinedAt": { "type": "integer" },
+        "lastSeen": { "type": "integer" }
+      },
+      "required": ["uid", "displayName", "callType", "audioMuted", "videoOff", "joinedAt", "lastSeen"]
+    },
+    "GroupCallSignal": {
+      "title": "GroupCallSignal",
+      "description": "Targeted WebRTC offer, answer, or ICE candidate signal between room peers",
+      "type": "object",
+      "properties": {
+        "fromUid": { "type": "string", "maxLength": 128 },
+        "toUid": { "type": "string", "maxLength": 128 },
+        "type": { "type": "string", "enum": ["offer", "answer", "candidate"] },
+        "createdAt": { "type": "integer" }
+      },
+      "required": ["fromUid", "toUid", "type", "createdAt"]
     }
   },
   "firestore": {
@@ -181,6 +222,18 @@
     "/calls/{callId}/candidates/{candidateId}": {
       "schema": { "$ref": "CallSession" },
       "description": "WebRTC ICE candidates"
+    },
+    "/groupCalls/{roomId}": {
+      "schema": { "$ref": "GroupCallRoom" },
+      "description": "WebRTC mesh group call rooms"
+    },
+    "/groupCalls/{roomId}/members/{memberUid}": {
+      "schema": { "$ref": "GroupCallMember" },
+      "description": "Active group call participants"
+    },
+    "/groupCalls/{roomId}/signals/{signalId}": {
+      "schema": { "$ref": "GroupCallSignal" },
+      "description": "Peer-to-peer WebRTC signaling messages"
     },
     "/mediaFiles/{mediaId}": {
       "schema": { "$ref": "MediaFile" },

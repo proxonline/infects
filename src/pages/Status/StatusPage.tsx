@@ -17,6 +17,7 @@ import {
   ImageOff,
   Volume2,
 } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
 import { PublicUser, StatusStory } from '../../types';
 import { Avatar } from '../../components/shared/Avatar';
 import {
@@ -49,7 +50,7 @@ interface StatusPageProps {
   onToast: (type: 'success' | 'error' | 'info', title: string, message?: string) => void;
 }
 
-const BG_SWATCHES = ['#191816', '#2E261E', '#1D2926', '#2B1F24', '#1E2430', '#4A3B28'];
+const BG_SWATCHES = ['#160B29', '#191816', '#2E261E', '#1D2926', '#2B1F24', '#1E2430'];
 
 export const StatusPage: React.FC<StatusPageProps> = ({
   currentUser,
@@ -488,9 +489,21 @@ export const StatusPage: React.FC<StatusPageProps> = ({
       </div>
 
       {/* Create Status Modal */}
-      {showCreate && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
-          <div className="w-full max-w-md bg-[var(--bg-secondary)] border border-[var(--border-subtle)] rounded-2xl p-6 space-y-5 shadow-2xl">
+      <AnimatePresence>
+        {showCreate && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-md p-4"
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.93, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 8 }}
+              transition={{ type: 'spring', stiffness: 400, damping: 28 }}
+              className="w-full max-w-md glass-elevated bg-[var(--bg-secondary)] border border-[var(--border-subtle)] rounded-2xl p-6 space-y-5 shadow-2xl"
+            >
             <div className="flex items-center justify-between">
               <h3 className="font-editorial text-2xl font-semibold">Publish Status</h3>
               <button onClick={() => setShowCreate(false)} className="p-1.5 rounded-lg">
@@ -612,27 +625,35 @@ export const StatusPage: React.FC<StatusPageProps> = ({
             >
               {publishing ? 'Publishing...' : 'Publish Status'}
             </button>
-          </div>
-        </div>
-      )}
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Fullscreen Story Viewer */}
-      {currentViewerStory && (
-        <div className="fixed inset-0 z-[95] bg-[#11110F] text-[#F5F0E7] flex flex-col justify-between p-4 sm:p-8">
-          {/* Progress Bars */}
-          <div className="max-w-lg w-full mx-auto space-y-3">
-            <div className="flex gap-1.5">
-              {viewerStories.map((s, idx) => (
-                <div key={s.id} className="flex-1 h-1 bg-white/20 rounded-full overflow-hidden">
-                  <div
-                    className="h-full bg-[#C5A46D]"
-                    style={{
-                      width: idx < viewerIndex ? '100%' : idx === viewerIndex ? `${progress}%` : '0%',
-                    }}
-                  />
-                </div>
-              ))}
-            </div>
+      <AnimatePresence>
+        {currentViewerStory && (
+          <motion.div
+            initial={{ opacity: 0, scale: 0.98 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.98 }}
+            transition={{ duration: 0.22 }}
+            className="fixed inset-0 z-[95] bg-[var(--bg-primary)] text-[var(--text-primary)] flex flex-col justify-between p-4 sm:p-8"
+          >
+            {/* Progress Bars */}
+            <div className="max-w-lg w-full mx-auto space-y-3">
+              <div className="flex gap-1.5">
+                {viewerStories.map((s, idx) => (
+                  <div key={s.id} className="flex-1 h-1 bg-white/20 rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-[var(--accent)]"
+                      style={{
+                        width: idx < viewerIndex ? '100%' : idx === viewerIndex ? `${progress}%` : '0%',
+                      }}
+                    />
+                  </div>
+                ))}
+              </div>
 
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-3">
@@ -677,11 +698,11 @@ export const StatusPage: React.FC<StatusPageProps> = ({
           </div>
 
           {/* Story Canvas */}
-          <div className="relative flex-1 max-w-lg w-full mx-auto my-4 flex items-center justify-center rounded-2xl overflow-hidden border border-[#373229] bg-black">
+          <div className="relative flex-1 max-w-lg w-full mx-auto my-4 flex items-center justify-center rounded-2xl overflow-hidden border border-[var(--border-subtle)] bg-black">
             {currentViewerStory.mediaType === 'text' && (
               <div
-                style={{ backgroundColor: currentViewerStory.bgColor || '#191816' }}
-                className="w-full h-full flex items-center justify-center p-10 text-center"
+                style={{ backgroundColor: currentViewerStory.bgColor || '#160B29' }}
+                className="w-full h-full flex items-center justify-center p-10 text-center text-[#F7F3FF]"
               >
                 <p className="font-editorial italic text-3xl leading-relaxed">
                   {currentViewerStory.text}
@@ -691,17 +712,17 @@ export const StatusPage: React.FC<StatusPageProps> = ({
 
             {(currentViewerStory.mediaType === 'image' || currentViewerStory.mediaType === 'video') &&
               (viewerMediaResolving || (!mediaLoaded && !viewerMediaFailed && !mediaRenderError)) && (
-                <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-black/70 text-[#A7A094]">
-                  <Loader2 className="w-7 h-7 animate-spin text-[#C5A46D]" />
+                <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-black/70 text-[var(--text-secondary)]">
+                  <Loader2 className="w-7 h-7 animate-spin text-[var(--accent)]" />
                   <span className="text-xs">Loading status media...</span>
                 </div>
               )}
 
             {(currentViewerStory.mediaType === 'image' || currentViewerStory.mediaType === 'video') &&
               (viewerMediaFailed || mediaRenderError || (!viewerMediaResolving && !viewerMediaUrl)) && (
-                <div className="flex flex-col items-center justify-center gap-3 p-8 text-center text-[#A7A094]">
-                  <ImageOff className="w-10 h-10 text-[#C5A46D]/60" />
-                  <p className="text-sm font-medium text-[#F5F0E7]">Media unavailable on this device</p>
+                <div className="flex flex-col items-center justify-center gap-3 p-8 text-center text-[var(--text-secondary)]">
+                  <ImageOff className="w-10 h-10 text-[var(--accent)]/60" />
+                  <p className="text-sm font-medium text-[var(--text-primary)]">Media unavailable on this device</p>
                   <p className="text-xs max-w-xs leading-relaxed">
                     The status image or video has not finished syncing or is no longer hosted on this server.
                   </p>
@@ -790,13 +811,13 @@ export const StatusPage: React.FC<StatusPageProps> = ({
               <div className="flex flex-col items-center">
                 <button
                   onClick={() => setShowViewersList(!showViewersList)}
-                  className="inline-flex items-center gap-2 text-xs text-[#C5A46D]"
+                  className="inline-flex items-center gap-2 text-xs text-[var(--accent)]"
                 >
                   <Eye className="w-4 h-4" />
                   {currentViewerStory.viewers.length} view{currentViewerStory.viewers.length === 1 ? '' : 's'}
                 </button>
                 {showViewersList && currentViewerStory.viewers.length > 0 && (
-                  <p className="text-xs text-[#A7A094] mt-1">
+                  <p className="text-xs text-[var(--text-secondary)] mt-1">
                     Viewed by {currentViewerStory.viewers.length} member(s)
                   </p>
                 )}
@@ -805,13 +826,15 @@ export const StatusPage: React.FC<StatusPageProps> = ({
               <div className="space-y-2.5">
                 <div className="flex justify-center gap-3">
                   {['❤️', '👏', '🔥', '😮', '🙏'].map((em) => (
-                    <button
+                    <motion.button
                       key={em}
+                      whileHover={{ scale: 1.15 }}
+                      whileTap={{ scale: 0.88 }}
                       onClick={() => handleReact(em)}
-                      className="w-10 h-10 rounded-full bg-[#191816] border border-[#373229] hover:border-[#C5A46D] text-lg"
+                      className="w-10 h-10 rounded-full bg-[var(--bg-secondary)] border border-[var(--border-subtle)] hover:border-[var(--accent)] text-lg"
                     >
                       {em}
-                    </button>
+                    </motion.button>
                   ))}
                 </div>
                 <form onSubmit={handleSendReply} className="flex gap-2">
@@ -820,11 +843,11 @@ export const StatusPage: React.FC<StatusPageProps> = ({
                     value={replyText}
                     onChange={(e) => setReplyText(e.target.value)}
                     placeholder="Reply privately..."
-                    className="flex-1 bg-[#191816] border border-[#373229] rounded-xl px-4 py-2.5 text-sm"
+                    className="flex-1 bg-[var(--bg-secondary)] border border-[var(--border-subtle)] rounded-xl px-4 py-2.5 text-sm"
                   />
                   <button
                     type="submit"
-                    className="px-4 py-2.5 rounded-xl bg-[#C5A46D] text-[#11110F] font-medium"
+                    className="px-4 py-2.5 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] font-medium"
                   >
                     <Send className="w-4 h-4" />
                   </button>
@@ -832,8 +855,9 @@ export const StatusPage: React.FC<StatusPageProps> = ({
               </div>
             )}
           </div>
-        </div>
-      )}
+        </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 };

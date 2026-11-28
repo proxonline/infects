@@ -17,6 +17,7 @@ import {
   Trash2,
   Clock,
 } from 'lucide-react';
+import { motion } from 'motion/react';
 import { ChatMessage, Conversation, GroupRole, PublicUser } from '../../types';
 import { Avatar } from '../shared/Avatar';
 import { ResolvedImg, ResolvedDownloadLink } from '../shared/ResolvedMedia';
@@ -109,7 +110,13 @@ export const GroupInfoPanel: React.FC<GroupInfoPanelProps> = ({
   };
 
   return (
-    <aside className="w-full lg:w-80 xl:w-96 border-l border-[var(--border-subtle)] bg-[var(--bg-secondary)] flex flex-col h-full shrink-0 overflow-hidden">
+    <motion.aside
+      initial={{ opacity: 0, x: 32 }}
+      animate={{ opacity: 1, x: 0 }}
+      exit={{ opacity: 0, x: 32 }}
+      transition={{ type: 'spring', stiffness: 360, damping: 32 }}
+      className="w-full lg:w-80 xl:w-96 border-l border-[var(--border-subtle)] bg-[var(--bg-secondary)] flex flex-col h-full shrink-0 overflow-hidden"
+    >
       <div className="px-5 py-4 border-b border-[var(--border-subtle)] flex items-center justify-between">
         <h3 className="font-editorial text-lg font-semibold">
           {conversation.isGroup ? 'Group Information' : 'Contact Details'}
@@ -533,6 +540,6 @@ export const GroupInfoPanel: React.FC<GroupInfoPanelProps> = ({
           </div>
         )}
       </div>
-    </aside>
+    </motion.aside>
   );
 };

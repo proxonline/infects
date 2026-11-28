@@ -13,11 +13,36 @@ export interface PrivacySettings {
   groupInvites: 'everyone' | 'contacts';
 }
 
+export type ThemeId =
+  | 'amethyst-noir'
+  | 'velvet-violet'
+  | 'midnight-sapphire'
+  | 'emerald-velvet'
+  | 'crimson-noir'
+  | 'cyber-noir'
+  | 'solstice-amber'
+  | 'platinum-glass'
+  | 'obsidian-gold'
+  | 'dark'
+  | 'light'
+  | 'rose-quartz'
+  | 'arctic-pearl'
+  | 'system';
+
+export type WallpaperId =
+  | 'amethyst-nebula'
+  | 'aurora-glass'
+  | 'midnight-silk'
+  | 'obsidian'
+  | 'champagne'
+  | 'linen'
+  | 'slate';
+
 export interface AppearanceSettings {
-  theme: 'dark' | 'light' | 'system';
+  theme: ThemeId;
   fontSize: 'small' | 'medium' | 'large';
   density: 'comfortable' | 'compact';
-  wallpaper: 'obsidian' | 'champagne' | 'linen' | 'slate';
+  wallpaper: WallpaperId;
   bubbleStyle: 'rounded' | 'editorial';
   reducedMotion: boolean;
 }

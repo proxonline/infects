@@ -16,6 +16,7 @@ import {
   Sparkles,
   Calendar,
 } from 'lucide-react';
+import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import {
   auth,
   db,
@@ -60,9 +61,12 @@ import {
 } from './services/chatService';
 import {
   acceptIncomingCall,
+  ActiveGroupCallSession,
   ActiveWebRtcSession,
   connectLiveKitGroupCall,
   endOrRejectCall,
+  GroupCallParticipant,
+  joinMeshGroupCall,
   startOutgoingCall,
   switchCallCamera,
 } from './services/webrtcService';
@@ -110,6 +114,8 @@ import { GlobalSearchModal } from './components/shared/GlobalSearchModal';
 import { AiAssistantModal } from './components/shared/AiAssistantModal';
 import { MediaLightbox } from './components/shared/MediaLightbox';
 import { ForwardModal } from './components/chat/ForwardModal';
+import { AmbientBackdrop } from './components/shared/AmbientBackdrop';
+import { applyThemeToDocument, getStoredThemeId } from './utils/themes';
 
 import { CallsPage } from './pages/Calls/CallsPage';
 import { StatusPage } from './pages/Status/StatusPage';
@@ -187,16 +193,18 @@ export default function App() {
   const [joinCode, setJoinCode] = useState('');
   const [joiningGroup, setJoiningGroup] = useState(false);
 
-  // WebRTC & LiveKit Call State
+  // WebRTC & Mesh Group Call State
   const [activeCallState, setActiveCallState] = useState<{
     session: CallSession;
     localStream: MediaStream | null;
     remoteStream: MediaStream | null;
     e2eeActive: boolean;
-    groupParticipants?: { identity: string; name: string; isSpeaking: boolean; audioMuted: boolean }[];
+    groupParticipants?: GroupCallParticipant[];
   } | null>(null);
+  const [dismissedCallIds, setDismissedCallIds] = useState<string[]>([]);
   const webrtcSessionRef = useRef<ActiveWebRtcSession | null>(null);
-  const livekitDisconnectRef = useRef<(() => Promise<void>) | null>(null);
+  const groupCallSessionRef = useRef<ActiveGroupCallSession | null>(null);
+  const activeGroupInviteCallIdRef = useRef<string | null>(null);
   const ringtoneStopRef = useRef<(() => void) | null>(null);
 
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
@@ -243,24 +251,21 @@ export default function App() {
     [privateUser?.settings]
   );
 
-  // Apply Theme & Visual Preferences to document root
+  // Apply Theme & Visual Preferences to document root (before & after auth)
+  const effectiveThemeId = privateUser ? settings.appearance.theme : getStoredThemeId();
+  const effectiveReducedMotion = privateUser ? Boolean(settings.appearance.reducedMotion) : false;
+
   useEffect(() => {
-    const root = document.documentElement;
-    const applyTheme = () => {
-      const mode = settings.appearance.theme;
-      const useDark =
-        mode === 'dark' ||
-        (mode === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
-      root.classList.toggle('dark', useDark);
+    const syncTheme = () => {
+      applyThemeToDocument(effectiveThemeId, effectiveReducedMotion);
     };
-    applyTheme();
-    root.classList.toggle('reduced-motion', Boolean(settings.appearance.reducedMotion));
+    syncTheme();
 
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
-    const listener = () => applyTheme();
+    const listener = () => syncTheme();
     mq.addEventListener('change', listener);
     return () => mq.removeEventListener('change', listener);
-  }, [settings.appearance.theme, settings.appearance.reducedMotion]);
+  }, [effectiveThemeId, effectiveReducedMotion]);
 
   // Real Startup Sequence: Database Probe -> Capabilities -> Auth Listener -> Profile Bootstrap
   useEffect(() => {
@@ -990,7 +995,7 @@ export default function App() {
     }
   };
 
-  // Start / Accept / End WebRTC & LiveKit Calls
+  // Start / Accept / End WebRTC Calls (1-to-1 & Group)
   const incomingCall = useMemo(() => {
     if (!authUid || activeCallState) return null;
     const now = Date.now();
@@ -999,10 +1004,11 @@ export default function App() {
         (c) =>
           c.status === 'ringing' &&
           c.callerId !== authUid &&
+          !dismissedCallIds.includes(c.id) &&
           now - c.createdAt < 120_000
       ) || null
     );
-  }, [calls, authUid, activeCallState]);
+  }, [calls, authUid, activeCallState, dismissedCallIds]);
 
   useEffect(() => {
     if (incomingCall && settings.notifications.calls && settings.notifications.sound && !settings.notifications.dnd) {
@@ -1081,6 +1087,18 @@ export default function App() {
     ringtoneStopRef.current?.();
     ringtoneStopRef.current = null;
 
+    if (call.isGroup) {
+      setDismissedCallIds((prev) => [...prev, call.id]);
+      const targetConv = conversations.find((c) => c.id === call.conversationId);
+      await handleStartGroupCall(
+        call.conversationId || call.id,
+        call.callType,
+        targetConv,
+        true
+      );
+      return;
+    }
+
     try {
       const caller = usersMap[call.callerId];
       const peerPubKey = caller?.publicKeyJwk || call.callerPublicKeyJwk;
@@ -1124,51 +1142,116 @@ export default function App() {
   const handleRejectIncoming = async (call: CallSession) => {
     ringtoneStopRef.current?.();
     ringtoneStopRef.current = null;
+    if (call.isGroup) {
+      setDismissedCallIds((prev) => [...prev, call.id]);
+      return;
+    }
     await endOrRejectCall(call.id, 'rejected');
   };
 
-  const handleStartGroupCall = async (roomName: string, callType: 'audio' | 'video') => {
+  const handleStartGroupCall = async (
+    roomName: string,
+    callType: 'audio' | 'video',
+    groupConv?: Conversation,
+    skipInvite?: boolean
+  ) => {
     if (!publicUser) return;
     try {
-      const { disconnect } = await connectLiveKitGroupCall({
-        roomName,
-        participantName: publicUser.displayName,
-        callType,
-        onParticipantsChanged: (groupParticipants) => {
-          setActiveCallState((prev) => (prev ? { ...prev, groupParticipants } : null));
-        },
-        onDisconnected: () => {
-          livekitDisconnectRef.current = null;
-          setActiveCallState(null);
-        },
-      });
-      livekitDisconnectRef.current = disconnect;
+      const sanitizedRoom = roomName.replace(/[^a-zA-Z0-9_-]/g, '_');
+      const roomLabel = groupConv?.groupName || sanitizedRoom;
+      const onParticipantsChanged = (groupParticipants: GroupCallParticipant[]) => {
+        setActiveCallState((prev) => (prev ? { ...prev, groupParticipants } : null));
+      };
+      const onDisconnected = () => {
+        groupCallSessionRef.current = null;
+        setActiveCallState(null);
+      };
+
+      const groupSession = capabilities?.livekit?.configured
+        ? await connectLiveKitGroupCall({
+            roomName: sanitizedRoom,
+            participantName: publicUser.displayName,
+            callType,
+            onParticipantsChanged,
+            onDisconnected,
+          })
+        : await joinMeshGroupCall({
+            roomName: sanitizedRoom,
+            currentUser: publicUser,
+            callType,
+            onParticipantsChanged,
+            onDisconnected,
+          });
+
+      groupCallSessionRef.current = groupSession;
+
+      // Notify group conversation members with an incoming call invite
+      if (groupConv && !skipInvite) {
+        const inviteRef = doc(collection(db, 'calls'));
+        const now = Date.now();
+        activeGroupInviteCallIdRef.current = inviteRef.id;
+        setDoc(inviteRef, {
+          id: inviteRef.id,
+          conversationId: groupConv.id,
+          callerId: publicUser.uid,
+          callerName: publicUser.displayName || 'Member',
+          callerPhotoURL: publicUser.photoURL || '',
+          calleeName: groupConv.groupName || 'Group Call',
+          calleePhotoURL: groupConv.groupPhotoURL || '',
+          participants: groupConv.participants,
+          isGroup: true,
+          callType,
+          status: 'ringing',
+          startedAt: now,
+          createdAt: now,
+        } as CallSession).catch(() => {});
+      }
+
       setActiveCallState({
         session: {
-          id: roomName,
+          id: sanitizedRoom,
+          conversationId: groupConv?.id,
           callerId: publicUser.uid,
           callerName: publicUser.displayName,
           callerPhotoURL: publicUser.photoURL,
-          participants: [publicUser.uid],
+          calleeName: roomLabel,
+          participants: groupConv?.participants || [publicUser.uid],
           isGroup: true,
           callType,
           status: 'connected',
           createdAt: Date.now(),
         },
-        localStream: null,
+        localStream: groupSession.localStream,
         remoteStream: null,
         e2eeActive: false,
-        groupParticipants: [],
+        groupParticipants: [
+          {
+            identity: publicUser.uid,
+            name: `${publicUser.displayName} (You)`,
+            photoURL: publicUser.photoURL,
+            isSpeaking: false,
+            audioMuted: false,
+            videoOff: callType !== 'video',
+            isLocal: true,
+            stream: groupSession.localStream,
+          },
+        ],
       });
     } catch (err: any) {
-      addToast('error', 'Group call unavailable', err?.message);
+      addToast('error', 'Unable to join group call', err?.message || 'Check microphone/camera permissions.');
     }
   };
 
   const handleEndCall = async (durationSec: number) => {
-    if (livekitDisconnectRef.current) {
-      await livekitDisconnectRef.current().catch(() => {});
-      livekitDisconnectRef.current = null;
+    if (groupCallSessionRef.current) {
+      const session = groupCallSessionRef.current;
+      groupCallSessionRef.current = null;
+      await session.disconnect().catch(() => {});
+      if (activeGroupInviteCallIdRef.current) {
+        const inviteId = activeGroupInviteCallIdRef.current;
+        activeGroupInviteCallIdRef.current = null;
+        await endOrRejectCall(inviteId, 'ended', durationSec);
+      }
       setActiveCallState(null);
       return;
     }
@@ -1184,18 +1267,35 @@ export default function App() {
   };
 
   const handleToggleMic = (muted: boolean) => {
+    if (groupCallSessionRef.current) {
+      groupCallSessionRef.current.setMicMuted(muted);
+      return;
+    }
     webrtcSessionRef.current?.localStream.getAudioTracks().forEach((t) => {
       t.enabled = !muted;
     });
   };
 
   const handleToggleCamera = (off: boolean) => {
+    if (groupCallSessionRef.current) {
+      groupCallSessionRef.current.setCameraOff(off);
+      return;
+    }
     webrtcSessionRef.current?.localStream.getVideoTracks().forEach((t) => {
       t.enabled = !off;
     });
   };
 
   const handleSwitchCamera = async () => {
+    if (groupCallSessionRef.current?.switchCamera) {
+      const updated = await groupCallSessionRef.current.switchCamera();
+      if (updated) {
+        setActiveCallState((prev) => (prev ? { ...prev, localStream: updated } : null));
+      } else {
+        addToast('info', 'Camera switch unavailable', 'No secondary camera detected on this device.');
+      }
+      return;
+    }
     if (!webrtcSessionRef.current) return;
     const updatedStream = await switchCallCamera(webrtcSessionRef.current);
     if (updatedStream) {
@@ -1351,34 +1451,42 @@ export default function App() {
 
   // Wallpaper classes
   const wallpaperClass =
-    settings.appearance.wallpaper === 'champagne'
-      ? 'bg-[var(--bg-primary)] bg-gradient-to-b from-[var(--accent)]/5 to-transparent'
+    settings.appearance.wallpaper === 'amethyst-nebula'
+      ? 'bg-gradient-to-br from-transparent via-[var(--accent-soft)]/55 to-transparent'
+      : settings.appearance.wallpaper === 'aurora-glass'
+      ? 'bg-gradient-to-tr from-[var(--accent-soft)]/35 via-transparent to-[var(--accent-soft)]/45'
+      : settings.appearance.wallpaper === 'midnight-silk'
+      ? 'bg-gradient-to-b from-black/25 via-transparent to-black/35'
+      : settings.appearance.wallpaper === 'champagne'
+      ? 'bg-gradient-to-b from-[var(--accent)]/8 to-transparent'
       : settings.appearance.wallpaper === 'linen'
       ? 'bg-[var(--bg-secondary)]/35'
       : settings.appearance.wallpaper === 'slate'
-      ? 'bg-slate-950/30'
-      : 'bg-[var(--bg-primary)]';
+      ? 'bg-slate-950/35'
+      : 'bg-transparent';
 
   // Render Startup or Auth Screens
   if (!initReady) {
     return (
-      <StartupScreen
-        stageLabel={initStage}
-        error={initError}
-        onRetry={() => setInitAttempt((n) => n + 1)}
-      />
+      <MotionConfig reducedMotion="user">
+        <StartupScreen
+          stageLabel={initStage}
+          error={initError}
+          onRetry={() => setInitAttempt((n) => n + 1)}
+        />
+      </MotionConfig>
     );
   }
 
   if (!authUid || !publicUser || !privateUser) {
     return (
-      <>
+      <MotionConfig reducedMotion="user">
         <ToastContainer
           toasts={toasts}
           onDismiss={(id) => setToasts((p) => p.filter((t) => t.id !== id))}
         />
         <AuthPage />
-      </>
+      </MotionConfig>
     );
   }
 
@@ -1413,7 +1521,10 @@ export default function App() {
   });
 
   return (
-    <div className="h-screen w-screen overflow-hidden flex bg-[var(--bg-primary)] text-[var(--text-primary)]">
+    <MotionConfig reducedMotion={settings.appearance.reducedMotion ? 'always' : 'user'}>
+    <div className="relative h-screen w-screen overflow-hidden flex bg-[var(--bg-primary)] text-[var(--text-primary)]">
+      <AmbientBackdrop />
+
       <ToastContainer
         toasts={toasts}
         onDismiss={(id) => setToasts((p) => p.filter((t) => t.id !== id))}
@@ -1438,12 +1549,24 @@ export default function App() {
         currentUser={publicUser}
         unreadTotal={unreadTotal}
         missedCallsCount={missedCallsCount}
+        currentTheme={settings.appearance.theme}
+        onSelectTheme={async (nextTheme) => {
+          const nextSettings: UserSettings = {
+            ...settings,
+            appearance: { ...settings.appearance, theme: nextTheme },
+          };
+          setPrivateUser((prev) => (prev ? { ...prev, settings: nextSettings } : prev));
+          await updateDoc(doc(db, 'users', authUid), {
+            settings: nextSettings,
+            updatedAt: Date.now(),
+          }).catch(() => {});
+        }}
         onOpenGlobalSearch={() => setShowGlobalSearch(true)}
         onOpenAiAssistant={() => setShowAiModal(true)}
       />
 
       {/* Main Content Workspace */}
-      <main className="flex-1 flex overflow-hidden min-w-0">
+      <main className="relative z-10 flex-1 flex overflow-hidden min-w-0">
         {activeTab === 'chats' && (
           <>
             {/* Conversation Sidebar */}
@@ -1522,7 +1645,7 @@ export default function App() {
                     </button>
                   </div>
                 ) : (
-                  filteredConversations.map((conv) => {
+                  filteredConversations.map((conv, index) => {
                     const peerUid = conv.participants.find((p) => p !== authUid);
                     const peer = peerUid ? usersMap[peerUid] || null : null;
                     const title = conv.isGroup
@@ -1541,12 +1664,17 @@ export default function App() {
                     const isSelected = activeConvId === conv.id;
 
                     return (
-                      <button
+                      <motion.button
                         key={conv.id}
+                        initial={{ opacity: 0, x: -10 }}
+                        animate={{ opacity: 1, x: 0 }}
+                        transition={{ duration: 0.2, delay: Math.min(index * 0.025, 0.25) }}
+                        whileHover={{ x: 3 }}
+                        whileTap={{ scale: 0.985 }}
                         onClick={() => selectConversation(conv.id)}
-                        className={`w-full px-4 py-3.5 flex items-center gap-3.5 text-left transition ${
+                        className={`no-btn-lift relative w-full px-4 py-3.5 flex items-center gap-3.5 text-left transition ${
                           isSelected
-                            ? 'bg-[var(--bg-elevated)]'
+                            ? 'bg-[var(--bg-elevated)] shadow-[inset_3px_0_0_var(--accent)]'
                             : 'hover:bg-[var(--bg-elevated)]/40'
                         }`}
                       >
@@ -1569,7 +1697,14 @@ export default function App() {
                           <div className="flex items-center justify-between gap-2 mt-0.5">
                             <p className="text-xs text-[var(--text-secondary)] truncate">
                               {someoneTyping ? (
-                                <span className="text-[var(--accent)] italic">Typing...</span>
+                                <span className="inline-flex items-center gap-1 text-[var(--accent)] italic">
+                                  Typing
+                                  <span className="inline-flex gap-0.5 items-center ml-0.5">
+                                    <span className="w-1 h-1 rounded-full bg-[var(--accent)] typing-dot" />
+                                    <span className="w-1 h-1 rounded-full bg-[var(--accent)] typing-dot" style={{ animationDelay: '0.15s' }} />
+                                    <span className="w-1 h-1 rounded-full bg-[var(--accent)] typing-dot" style={{ animationDelay: '0.3s' }} />
+                                  </span>
+                                </span>
                               ) : savedDraft ? (
                                 <span>
                                   <span className="text-[var(--accent)]">Draft:</span> {savedDraft}
@@ -1579,13 +1714,17 @@ export default function App() {
                               )}
                             </p>
                             {unread > 0 && (
-                              <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[var(--accent)] text-[var(--accent-contrast)] text-[10px] font-semibold flex items-center justify-center tabular-nums shrink-0">
+                              <motion.span
+                                initial={{ scale: 0.6 }}
+                                animate={{ scale: 1 }}
+                                className="min-w-[18px] h-[18px] px-1 rounded-full bg-[var(--accent)] text-[var(--accent-contrast)] text-[10px] font-semibold flex items-center justify-center tabular-nums shrink-0 shadow-[0_0_10px_var(--glow-soft)]"
+                              >
                                 {unread}
-                              </span>
+                              </motion.span>
                             )}
                           </div>
                         </div>
-                      </button>
+                      </motion.button>
                     );
                   })
                 )}
@@ -1697,13 +1836,22 @@ export default function App() {
                       )}
 
                       {activeConversation.isGroup && (
-                        <button
-                          onClick={() => handleStartGroupCall(activeConversation.id, 'video')}
-                          title="Start group call"
-                          className="p-2 rounded-xl text-[var(--text-secondary)] hover:text-[var(--accent)] hover:bg-[var(--bg-elevated)]"
-                        >
-                          <Video className="w-4 h-4" />
-                        </button>
+                        <>
+                          <button
+                            onClick={() => handleStartGroupCall(activeConversation.id, 'audio', activeConversation)}
+                            title="Group voice call"
+                            className="p-2 rounded-xl text-[var(--text-secondary)] hover:text-[var(--accent)] hover:bg-[var(--bg-elevated)]"
+                          >
+                            <Phone className="w-4 h-4" />
+                          </button>
+                          <button
+                            onClick={() => handleStartGroupCall(activeConversation.id, 'video', activeConversation)}
+                            title="Group video call"
+                            className="p-2 rounded-xl text-[var(--text-secondary)] hover:text-[var(--accent)] hover:bg-[var(--bg-elevated)]"
+                          >
+                            <Video className="w-4 h-4" />
+                          </button>
+                        </>
                       )}
 
                       <button
@@ -1998,7 +2146,8 @@ export default function App() {
             </section>
 
             {/* Right Conversation / Group Info Panel */}
-            {activeConversation && showInfoPanel && (
+            <AnimatePresence>
+              {activeConversation && showInfoPanel && (
               <GroupInfoPanel
                 conversation={activeConversation}
                 currentUid={authUid}
@@ -2085,7 +2234,8 @@ export default function App() {
                 }}
                 onOpenMedia={(url, type, caption) => setLightboxMedia({ url, type, caption })}
               />
-            )}
+              )}
+            </AnimatePresence>
           </>
         )}
 
@@ -2094,7 +2244,7 @@ export default function App() {
             currentUid={authUid}
             calls={calls}
             contacts={allUsers.filter((u) => u.uid !== authUid)}
-            capabilities={capabilities}
+            groupConversations={conversations.filter((c) => c.isGroup)}
             onStartDirectCall={handleStartDirectCall}
             onStartGroupCall={handleStartGroupCall}
           />
@@ -2245,136 +2395,173 @@ export default function App() {
       )}
 
       {/* New Chat Modal */}
-      {showNewChatModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
-          <div className="w-full max-w-md bg-[var(--bg-secondary)] border border-[var(--border-subtle)] rounded-2xl p-6 space-y-4 shadow-2xl">
-            <div className="flex items-center justify-between">
-              <h3 className="font-editorial text-2xl font-semibold">New Conversation</h3>
-              <button onClick={() => setShowNewChatModal(false)} className="p-1.5 rounded-lg">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="max-h-80 overflow-y-auto space-y-2">
-              {allUsers
-                .filter((u) => u.uid !== authUid && !blockedUids.includes(u.uid))
-                .map((user) => (
-                  <button
-                    key={user.uid}
-                    onClick={() => handleStartDirectChat(user)}
-                    className="w-full p-3 rounded-xl bg-[var(--bg-primary)] border border-[var(--border-subtle)] flex items-center gap-3 text-left hover:border-[var(--accent)] transition"
-                  >
-                    <Avatar src={user.photoURL} name={user.displayName} size="sm" />
-                    <div className="min-w-0 flex-1">
-                      <p className="text-sm font-medium truncate">{user.displayName}</p>
-                      <p className="text-xs text-[var(--text-secondary)] truncate">@{user.username}</p>
-                    </div>
-                  </button>
-                ))}
-            </div>
-          </div>
-        </div>
-      )}
+      <AnimatePresence>
+        {showNewChatModal && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-md p-4"
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.93, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 8 }}
+              transition={{ type: 'spring', stiffness: 400, damping: 28 }}
+              className="w-full max-w-md glass-elevated bg-[var(--bg-secondary)] border border-[var(--border-subtle)] rounded-2xl p-6 space-y-4 shadow-2xl"
+            >
+              <div className="flex items-center justify-between">
+                <h3 className="font-editorial text-2xl font-semibold">New Conversation</h3>
+                <button onClick={() => setShowNewChatModal(false)} className="p-1.5 rounded-lg">
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="max-h-80 overflow-y-auto space-y-2">
+                {allUsers
+                  .filter((u) => u.uid !== authUid && !blockedUids.includes(u.uid))
+                  .map((user) => (
+                    <motion.button
+                      key={user.uid}
+                      whileHover={{ x: 3 }}
+                      whileTap={{ scale: 0.98 }}
+                      onClick={() => handleStartDirectChat(user)}
+                      className="no-btn-lift w-full p-3 rounded-xl bg-[var(--bg-primary)]/70 border border-[var(--border-subtle)] flex items-center gap-3 text-left hover:border-[var(--accent)]"
+                    >
+                      <Avatar src={user.photoURL} name={user.displayName} size="sm" />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-medium truncate">{user.displayName}</p>
+                        <p className="text-xs text-[var(--text-secondary)] truncate">@{user.username}</p>
+                      </div>
+                    </motion.button>
+                  ))}
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* New Group Modal */}
-      {showNewGroupModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
-          <form
-            onSubmit={handleCreateGroup}
-            className="w-full max-w-md bg-[var(--bg-secondary)] border border-[var(--border-subtle)] rounded-2xl p-6 space-y-4 shadow-2xl"
+      <AnimatePresence>
+        {showNewGroupModal && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-md p-4"
           >
-            <div className="flex items-center justify-between">
-              <h3 className="font-editorial text-2xl font-semibold">Create Encrypted Group</h3>
-              <button type="button" onClick={() => setShowNewGroupModal(false)} className="p-1.5">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <input
-              type="text"
-              required
-              value={newGroupName}
-              onChange={(e) => setNewGroupName(e.target.value)}
-              placeholder="Group name"
-              className="w-full bg-[var(--bg-primary)] border border-[var(--border-subtle)] rounded-xl px-4 py-2.5 text-sm"
-            />
-            <input
-              type="text"
-              value={newGroupDesc}
-              onChange={(e) => setNewGroupDesc(e.target.value)}
-              placeholder="Description (optional)"
-              className="w-full bg-[var(--bg-primary)] border border-[var(--border-subtle)] rounded-xl px-4 py-2.5 text-sm"
-            />
-            <div className="space-y-1.5">
-              <p className="text-xs text-[var(--text-secondary)]">Select Members</p>
-              <div className="max-h-48 overflow-y-auto space-y-1.5">
-                {allUsers
-                  .filter((u) => u.uid !== authUid)
-                  .map((u) => {
-                    const checked = newGroupMemberUids.includes(u.uid);
-                    return (
-                      <label
-                        key={u.uid}
-                        className="flex items-center justify-between p-2.5 rounded-xl bg-[var(--bg-primary)] border border-[var(--border-subtle)] text-xs cursor-pointer"
-                      >
-                        <span>
-                          {u.displayName} (@{u.username})
-                        </span>
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() =>
-                            setNewGroupMemberUids((prev) =>
-                              checked ? prev.filter((x) => x !== u.uid) : [...prev, u.uid]
-                            )
-                          }
-                          className="accent-[var(--accent)]"
-                        />
-                      </label>
-                    );
-                  })}
-              </div>
-            </div>
-            <button
-              type="submit"
-              disabled={creatingGroup}
-              className="w-full py-3 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] text-sm font-semibold disabled:opacity-50"
+            <motion.form
+              initial={{ opacity: 0, scale: 0.93, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 8 }}
+              transition={{ type: 'spring', stiffness: 400, damping: 28 }}
+              onSubmit={handleCreateGroup}
+              className="w-full max-w-md glass-elevated bg-[var(--bg-secondary)] border border-[var(--border-subtle)] rounded-2xl p-6 space-y-4 shadow-2xl"
             >
-              {creatingGroup ? 'Creating...' : 'Create Group'}
-            </button>
-          </form>
-        </div>
-      )}
+              <div className="flex items-center justify-between">
+                <h3 className="font-editorial text-2xl font-semibold">Create Encrypted Group</h3>
+                <button type="button" onClick={() => setShowNewGroupModal(false)} className="p-1.5">
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <input
+                type="text"
+                required
+                value={newGroupName}
+                onChange={(e) => setNewGroupName(e.target.value)}
+                placeholder="Group name"
+                className="w-full bg-[var(--bg-primary)]/80 border border-[var(--border-subtle)] rounded-xl px-4 py-2.5 text-sm"
+              />
+              <input
+                type="text"
+                value={newGroupDesc}
+                onChange={(e) => setNewGroupDesc(e.target.value)}
+                placeholder="Description (optional)"
+                className="w-full bg-[var(--bg-primary)]/80 border border-[var(--border-subtle)] rounded-xl px-4 py-2.5 text-sm"
+              />
+              <div className="space-y-1.5">
+                <p className="text-xs text-[var(--text-secondary)]">Select Members</p>
+                <div className="max-h-48 overflow-y-auto space-y-1.5">
+                  {allUsers
+                    .filter((u) => u.uid !== authUid)
+                    .map((u) => {
+                      const checked = newGroupMemberUids.includes(u.uid);
+                      return (
+                        <label
+                          key={u.uid}
+                          className="flex items-center justify-between p-2.5 rounded-xl bg-[var(--bg-primary)]/70 border border-[var(--border-subtle)] text-xs cursor-pointer"
+                        >
+                          <span>
+                            {u.displayName} (@{u.username})
+                          </span>
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() =>
+                              setNewGroupMemberUids((prev) =>
+                                checked ? prev.filter((x) => x !== u.uid) : [...prev, u.uid]
+                              )
+                            }
+                            className="accent-[var(--accent)]"
+                          />
+                        </label>
+                      );
+                    })}
+                </div>
+              </div>
+              <button
+                type="submit"
+                disabled={creatingGroup}
+                className="w-full py-3 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] text-sm font-semibold disabled:opacity-50"
+              >
+                {creatingGroup ? 'Creating...' : 'Create Group'}
+              </button>
+            </motion.form>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Join Group by Invite Code Modal */}
-      {showJoinGroupModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
-          <form
-            onSubmit={handleJoinGroupByCode}
-            className="w-full max-w-sm bg-[var(--bg-secondary)] border border-[var(--border-subtle)] rounded-2xl p-6 space-y-4 shadow-2xl"
+      <AnimatePresence>
+        {showJoinGroupModal && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-md p-4"
           >
-            <div className="flex items-center justify-between">
-              <h3 className="font-editorial text-2xl font-semibold">Join Group</h3>
-              <button type="button" onClick={() => setShowJoinGroupModal(false)} className="p-1.5">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <input
-              type="text"
-              required
-              value={joinCode}
-              onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
-              placeholder="Enter 8-character invite code"
-              className="w-full bg-[var(--bg-primary)] border border-[var(--border-subtle)] rounded-xl px-4 py-2.5 text-sm font-mono uppercase"
-            />
-            <button
-              type="submit"
-              disabled={joiningGroup}
-              className="w-full py-3 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] text-sm font-semibold disabled:opacity-50"
+            <motion.form
+              initial={{ opacity: 0, scale: 0.93, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 8 }}
+              transition={{ type: 'spring', stiffness: 400, damping: 28 }}
+              onSubmit={handleJoinGroupByCode}
+              className="w-full max-w-sm glass-elevated bg-[var(--bg-secondary)] border border-[var(--border-subtle)] rounded-2xl p-6 space-y-4 shadow-2xl"
             >
-              {joiningGroup ? 'Joining...' : 'Join Group'}
-            </button>
-          </form>
-        </div>
-      )}
+              <div className="flex items-center justify-between">
+                <h3 className="font-editorial text-2xl font-semibold">Join Group</h3>
+                <button type="button" onClick={() => setShowJoinGroupModal(false)} className="p-1.5">
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <input
+                type="text"
+                required
+                value={joinCode}
+                onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
+                placeholder="Enter 8-character invite code"
+                className="w-full bg-[var(--bg-primary)]/80 border border-[var(--border-subtle)] rounded-xl px-4 py-2.5 text-sm font-mono uppercase"
+              />
+              <button
+                type="submit"
+                disabled={joiningGroup}
+                className="w-full py-3 rounded-xl bg-[var(--accent)] text-[var(--accent-contrast)] text-sm font-semibold disabled:opacity-50"
+              >
+                {joiningGroup ? 'Joining...' : 'Join Group'}
+              </button>
+            </motion.form>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Shared Modals */}
       <GlobalSearchModal
@@ -2409,5 +2596,6 @@ export default function App() {
         onClose={() => setForwardMsg(null)}
       />
     </div>
+    </MotionConfig>
   );
 }

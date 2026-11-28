@@ -3,10 +3,14 @@ import {
   db,
   collection,
   doc,
+  getDoc,
   setDoc,
   addDoc,
   updateDoc,
+  deleteDoc,
   onSnapshot,
+  query,
+  where,
   OperationType,
   handleFirestoreError,
 } from '../firebase';
@@ -456,14 +460,455 @@ export async function endOrRejectCall(
   }).catch(() => {});
 }
 
-// LiveKit SFU Group Call Connector (with remote track attachment for real audio/video playback)
+export interface GroupCallParticipant {
+  identity: string;
+  name: string;
+  photoURL?: string;
+  isSpeaking: boolean;
+  audioMuted: boolean;
+  videoOff?: boolean;
+  isLocal?: boolean;
+  stream?: MediaStream | null;
+}
+
+export interface ActiveGroupCallSession {
+  roomName: string;
+  mode: 'mesh' | 'livekit';
+  localStream: MediaStream | null;
+  setMicMuted: (muted: boolean) => void;
+  setCameraOff: (off: boolean) => void;
+  switchCamera?: () => Promise<MediaStream | null>;
+  disconnect: () => Promise<void>;
+}
+
+interface GroupCallMemberDoc {
+  uid: string;
+  displayName: string;
+  photoURL?: string;
+  callType: 'audio' | 'video';
+  audioMuted: boolean;
+  videoOff: boolean;
+  joinedAt: number;
+  lastSeen: number;
+}
+
+interface GroupCallSignalDoc {
+  fromUid: string;
+  toUid: string;
+  type: 'offer' | 'answer' | 'candidate';
+  sdp?: RTCSessionDescriptionInit;
+  candidate?: RTCIceCandidateInit;
+  createdAt: number;
+}
+
+// Built-in WebRTC Mesh Group Calling (no external SFU / server keys required)
+export async function joinMeshGroupCall(params: {
+  roomName: string;
+  currentUser: PublicUser;
+  callType: 'audio' | 'video';
+  onParticipantsChanged: (participants: GroupCallParticipant[]) => void;
+  onDisconnected: () => void;
+}): Promise<ActiveGroupCallSession> {
+  const roomId = params.roomName.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
+  if (roomId.length < 2) {
+    throw new Error('Room code must be at least 2 characters.');
+  }
+
+  const localStream = await acquireUserMediaWithFallback(params.callType);
+  const myUid = params.currentUser.uid;
+  const sessionStartTime = Date.now();
+  const hasVideo = localStream.getVideoTracks().length > 0;
+
+  let localAudioMuted = false;
+  let localVideoOff = params.callType !== 'video' || !hasVideo;
+  let facingMode: 'user' | 'environment' = 'user';
+  let cleanedUp = false;
+
+  const roomRef = doc(db, 'groupCalls', roomId);
+  const membersCol = collection(db, 'groupCalls', roomId, 'members');
+  const myMemberRef = doc(db, 'groupCalls', roomId, 'members', myUid);
+  const signalsCol = collection(db, 'groupCalls', roomId, 'signals');
+
+  try {
+    const existingRoom = await getDoc(roomRef);
+    if (!existingRoom.exists()) {
+      await setDoc(roomRef, {
+        id: roomId,
+        callType: params.callType,
+        hostUid: myUid,
+        createdAt: sessionStartTime,
+        updatedAt: sessionStartTime,
+      });
+    } else {
+      await updateDoc(roomRef, {
+        callType: params.callType,
+        updatedAt: sessionStartTime,
+      }).catch(() => {});
+    }
+
+    await setDoc(myMemberRef, {
+      uid: myUid,
+      displayName: params.currentUser.displayName || 'Member',
+      photoURL: params.currentUser.photoURL || '',
+      callType: params.callType,
+      audioMuted: localAudioMuted,
+      videoOff: localVideoOff,
+      joinedAt: sessionStartTime,
+      lastSeen: sessionStartTime,
+    });
+  } catch (err) {
+    localStream.getTracks().forEach((t) => t.stop());
+    handleFirestoreError(err, OperationType.WRITE, `groupCalls/${roomId}`);
+  }
+
+  interface PeerState {
+    pc: RTCPeerConnection;
+    remoteStream: MediaStream;
+    pendingCandidates: RTCIceCandidateInit[];
+    makingOffer: boolean;
+  }
+
+  const peers = new Map<string, PeerState>();
+  const activeMembers = new Map<string, GroupCallMemberDoc>();
+  const seenSignals = new Set<string>();
+
+  const emitParticipants = () => {
+    if (cleanedUp) return;
+    const now = Date.now();
+    const list: GroupCallParticipant[] = [
+      {
+        identity: myUid,
+        name: `${params.currentUser.displayName || 'You'} (You)`,
+        photoURL: params.currentUser.photoURL,
+        isSpeaking: false,
+        audioMuted: localAudioMuted,
+        videoOff: localVideoOff,
+        isLocal: true,
+        stream: new MediaStream(localStream.getTracks()),
+      },
+    ];
+
+    for (const [uid, member] of activeMembers.entries()) {
+      if (uid === myUid) continue;
+      if (now - member.lastSeen > 45_000) continue;
+      const peer = peers.get(uid);
+      const stream =
+        peer && peer.remoteStream.getTracks().length > 0
+          ? new MediaStream(peer.remoteStream.getTracks())
+          : null;
+      list.push({
+        identity: uid,
+        name: member.displayName || 'Member',
+        photoURL: member.photoURL,
+        isSpeaking: false,
+        audioMuted: member.audioMuted,
+        videoOff: member.videoOff,
+        isLocal: false,
+        stream,
+      });
+    }
+
+    params.onParticipantsChanged(list);
+  };
+
+  const flushCandidates = async (peerState: PeerState) => {
+    while (
+      peerState.pendingCandidates.length > 0 &&
+      peerState.pc.remoteDescription &&
+      peerState.pc.signalingState !== 'closed'
+    ) {
+      const next = peerState.pendingCandidates.shift()!;
+      await peerState.pc.addIceCandidate(new RTCIceCandidate(next)).catch(() => {});
+    }
+  };
+
+  const getOrCreatePeer = (peerUid: string): PeerState => {
+    const existing = peers.get(peerUid);
+    if (existing) return existing;
+
+    const pc = new RTCPeerConnection({
+      iceServers: ICE_SERVERS,
+      iceCandidatePoolSize: 8,
+    });
+    const remoteStream = new MediaStream();
+    const state: PeerState = {
+      pc,
+      remoteStream,
+      pendingCandidates: [],
+      makingOffer: false,
+    };
+    peers.set(peerUid, state);
+
+    for (const track of localStream.getTracks()) {
+      pc.addTrack(track, localStream);
+    }
+
+    pc.ontrack = (event) => {
+      addTrackToRemoteStream(remoteStream, event.track, event.streams[0]);
+      emitParticipants();
+      event.track.onunmute = () => emitParticipants();
+    };
+
+    pc.onicecandidate = (event) => {
+      if (event.candidate && !cleanedUp) {
+        addDoc(signalsCol, {
+          fromUid: myUid,
+          toUid: peerUid,
+          type: 'candidate',
+          candidate: event.candidate.toJSON(),
+          createdAt: Date.now(),
+        }).catch(() => {});
+      }
+    };
+
+    pc.oniceconnectionstatechange = () => {
+      if (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') {
+        emitParticipants();
+      }
+    };
+
+    return state;
+  };
+
+  const initiateOffer = async (peerUid: string) => {
+    const peerState = getOrCreatePeer(peerUid);
+    if (peerState.makingOffer || peerState.pc.signalingState === 'closed') return;
+    peerState.makingOffer = true;
+    try {
+      const offer = await peerState.pc.createOffer({
+        offerToReceiveAudio: true,
+        offerToReceiveVideo: true,
+      });
+      if (peerState.pc.signalingState !== 'stable') return;
+      await peerState.pc.setLocalDescription(offer);
+      await addDoc(signalsCol, {
+        fromUid: myUid,
+        toUid: peerUid,
+        type: 'offer',
+        sdp: { type: offer.type, sdp: offer.sdp || '' },
+        createdAt: Date.now(),
+      });
+    } catch {
+      // Peer disconnect during negotiation
+    } finally {
+      peerState.makingOffer = false;
+    }
+  };
+
+  const unsubMembers = onSnapshot(membersCol, (snap) => {
+    if (cleanedUp) return;
+    const now = Date.now();
+    const presentUids = new Set<string>();
+
+    snap.docs.forEach((docSnap) => {
+      const m = docSnap.data() as GroupCallMemberDoc;
+      if (m.uid !== myUid && now - m.lastSeen <= 45_000) {
+        presentUids.add(m.uid);
+        const prev = activeMembers.get(m.uid);
+        const rejoined = Boolean(prev && m.joinedAt > prev.joinedAt);
+        if (rejoined) {
+          const oldPeer = peers.get(m.uid);
+          if (oldPeer) {
+            if (oldPeer.pc.signalingState !== 'closed') oldPeer.pc.close();
+            peers.delete(m.uid);
+          }
+        }
+        const isNew = !prev || rejoined;
+        activeMembers.set(m.uid, m);
+        if (isNew && !peers.has(m.uid)) {
+          getOrCreatePeer(m.uid);
+          // Deterministic tie-breaker prevents dual-offer glare
+          if (myUid < m.uid) {
+            void initiateOffer(m.uid);
+          }
+        }
+      } else if (m.uid !== myUid) {
+        activeMembers.delete(m.uid);
+      }
+    });
+
+    for (const [peerUid, peerState] of Array.from(peers.entries())) {
+      if (!presentUids.has(peerUid)) {
+        if (peerState.pc.signalingState !== 'closed') peerState.pc.close();
+        peers.delete(peerUid);
+        activeMembers.delete(peerUid);
+      }
+    }
+
+    emitParticipants();
+  });
+
+  const signalsQuery = query(signalsCol, where('toUid', '==', myUid));
+  const unsubSignals = onSnapshot(signalsQuery, (snap) => {
+    if (cleanedUp) return;
+    snap.docChanges().forEach((change) => {
+      if (change.type !== 'added' || seenSignals.has(change.doc.id)) return;
+      seenSignals.add(change.doc.id);
+
+      const sig = change.doc.data() as GroupCallSignalDoc;
+      // Ignore leftover signals from older room sessions
+      if (sig.createdAt < sessionStartTime - 15_000) {
+        deleteDoc(change.doc.ref).catch(() => {});
+        return;
+      }
+
+      const fromUid = sig.fromUid;
+      if (!fromUid || fromUid === myUid) return;
+
+      void (async () => {
+        try {
+          const peerState = getOrCreatePeer(fromUid);
+          const pc = peerState.pc;
+          if (pc.signalingState === 'closed') return;
+
+          if (sig.type === 'offer' && sig.sdp) {
+            await pc.setRemoteDescription(new RTCSessionDescription(sig.sdp));
+            await flushCandidates(peerState);
+            const answer = await pc.createAnswer();
+            await pc.setLocalDescription(answer);
+            await addDoc(signalsCol, {
+              fromUid: myUid,
+              toUid: fromUid,
+              type: 'answer',
+              sdp: { type: answer.type, sdp: answer.sdp || '' },
+              createdAt: Date.now(),
+            });
+          } else if (sig.type === 'answer' && sig.sdp) {
+            if (pc.signalingState === 'have-local-offer') {
+              await pc.setRemoteDescription(new RTCSessionDescription(sig.sdp));
+              await flushCandidates(peerState);
+            }
+          } else if (sig.type === 'candidate' && sig.candidate) {
+            if (pc.remoteDescription) {
+              await pc.addIceCandidate(new RTCIceCandidate(sig.candidate)).catch(() => {});
+            } else {
+              peerState.pendingCandidates.push(sig.candidate);
+            }
+          }
+        } catch {
+          // Ignore transient signaling race
+        } finally {
+          deleteDoc(change.doc.ref).catch(() => {});
+        }
+      })();
+    });
+  });
+
+  const heartbeatInterval = setInterval(() => {
+    if (cleanedUp) return;
+    const now = Date.now();
+    updateDoc(myMemberRef, { lastSeen: now }).catch(() => {});
+
+    let pruned = false;
+    for (const [uid, m] of Array.from(activeMembers.entries())) {
+      if (now - m.lastSeen > 45_000) {
+        activeMembers.delete(uid);
+        const peer = peers.get(uid);
+        if (peer) {
+          if (peer.pc.signalingState !== 'closed') peer.pc.close();
+          peers.delete(uid);
+        }
+        pruned = true;
+      }
+    }
+    if (pruned) emitParticipants();
+  }, 12_000);
+
+  const handleBeforeUnload = () => {
+    deleteDoc(myMemberRef).catch(() => {});
+  };
+  window.addEventListener('beforeunload', handleBeforeUnload);
+
+  emitParticipants();
+
+  const syncMemberMediaFlags = () => {
+    setDoc(myMemberRef, {
+      uid: myUid,
+      displayName: params.currentUser.displayName || 'Member',
+      photoURL: params.currentUser.photoURL || '',
+      callType: params.callType,
+      audioMuted: localAudioMuted,
+      videoOff: localVideoOff,
+      joinedAt: sessionStartTime,
+      lastSeen: Date.now(),
+    }).catch(() => {});
+  };
+
+  return {
+    roomName: roomId,
+    mode: 'mesh',
+    localStream,
+    setMicMuted: (muted: boolean) => {
+      localAudioMuted = muted;
+      localStream.getAudioTracks().forEach((t) => {
+        t.enabled = !muted;
+      });
+      syncMemberMediaFlags();
+      emitParticipants();
+    },
+    setCameraOff: (off: boolean) => {
+      localVideoOff = off;
+      localStream.getVideoTracks().forEach((t) => {
+        t.enabled = !off;
+      });
+      syncMemberMediaFlags();
+      emitParticipants();
+    },
+    switchCamera: async () => {
+      const nextFacing = facingMode === 'user' ? 'environment' : 'user';
+      try {
+        const newStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: nextFacing },
+          audio: false,
+        });
+        const newVideoTrack = newStream.getVideoTracks()[0];
+        if (!newVideoTrack) return null;
+
+        for (const { pc } of peers.values()) {
+          const sender = pc.getSenders().find((s) => s.track?.kind === 'video');
+          if (sender) {
+            await sender.replaceTrack(newVideoTrack).catch(() => {});
+          }
+        }
+
+        localStream.getVideoTracks().forEach((t) => {
+          t.stop();
+          localStream.removeTrack(t);
+        });
+        localStream.addTrack(newVideoTrack);
+        facingMode = nextFacing;
+        emitParticipants();
+        return new MediaStream(localStream.getTracks());
+      } catch {
+        return null;
+      }
+    },
+    disconnect: async () => {
+      if (cleanedUp) return;
+      cleanedUp = true;
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+      clearInterval(heartbeatInterval);
+      unsubMembers();
+      unsubSignals();
+      for (const { pc } of peers.values()) {
+        if (pc.signalingState !== 'closed') pc.close();
+      }
+      peers.clear();
+      localStream.getTracks().forEach((t) => t.stop());
+      await deleteDoc(myMemberRef).catch(() => {});
+      params.onDisconnected();
+    },
+  };
+}
+
+// Optional LiveKit SFU Group Call Connector (used only when LIVEKIT_* env vars are present)
 export async function connectLiveKitGroupCall(params: {
   roomName: string;
   participantName: string;
   callType: 'audio' | 'video';
-  onParticipantsChanged: (participants: { identity: string; name: string; isSpeaking: boolean; audioMuted: boolean }[]) => void;
+  onParticipantsChanged: (participants: GroupCallParticipant[]) => void;
   onDisconnected: () => void;
-}): Promise<{ room: Room; disconnect: () => Promise<void> }> {
+}): Promise<ActiveGroupCallSession> {
   const idToken = await auth.currentUser?.getIdToken();
   if (!idToken) throw new Error('Authentication required for group calling.');
 
@@ -489,11 +934,16 @@ export async function connectLiveKitGroupCall(params: {
   const attachedElements: HTMLElement[] = [];
 
   const syncParticipants = () => {
-    const list = [room.localParticipant, ...Array.from(room.remoteParticipants.values())].map((p) => ({
+    const list: GroupCallParticipant[] = [
+      room.localParticipant,
+      ...Array.from(room.remoteParticipants.values()),
+    ].map((p) => ({
       identity: p.identity,
       name: p.name || p.identity,
       isSpeaking: p.isSpeaking,
       audioMuted: !p.isMicrophoneEnabled,
+      videoOff: !p.isCameraEnabled,
+      isLocal: p.identity === room.localParticipant.identity,
     }));
     params.onParticipantsChanged(list);
   };
@@ -531,7 +981,15 @@ export async function connectLiveKitGroupCall(params: {
   syncParticipants();
 
   return {
-    room,
+    roomName: params.roomName,
+    mode: 'livekit',
+    localStream: null,
+    setMicMuted: (muted: boolean) => {
+      void room.localParticipant.setMicrophoneEnabled(!muted).then(syncParticipants).catch(() => {});
+    },
+    setCameraOff: (off: boolean) => {
+      void room.localParticipant.setCameraEnabled(!off).then(syncParticipants).catch(() => {});
+    },
     disconnect: async () => {
       attachedElements.forEach((el) => el.remove());
       await room.disconnect();
