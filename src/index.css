@@ -1,0 +1,122 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --bg-primary: #F6F3EC;
+  --bg-secondary: #EFEAE0;
+  --bg-elevated: #FFFEFA;
+  --text-primary: #24221F;
+  --text-secondary: #736C62;
+  --accent: #A88954;
+  --accent-contrast: #FFFEFA;
+  --border-subtle: #E3DDD1;
+  --bubble-out: #24221F;
+  --bubble-out-text: #F6F3EC;
+  --bubble-in: #FFFEFA;
+  --bubble-in-text: #24221F;
+}
+
+.dark {
+  --bg-primary: #11110F;
+  --bg-secondary: #191816;
+  --bg-elevated: #211F1C;
+  --text-primary: #F5F0E7;
+  --text-secondary: #A7A094;
+  --accent: #C5A46D;
+  --accent-contrast: #11110F;
+  --border-subtle: #373229;
+  --bubble-out: #C5A46D;
+  --bubble-out-text: #11110F;
+  --bubble-in: #191816;
+  --bubble-in-text: #F5F0E7;
+}
+
+@layer base {
+  html, body, #root {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+  }
+
+  body {
+    font-family: 'DM Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    background-color: var(--bg-primary);
+    color: var(--text-primary);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+}
+
+.font-script {
+  font-family: 'Italianno', cursive;
+}
+
+.font-editorial {
+  font-family: 'Cormorant Garamond', Georgia, serif;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Luxury startup stroke animation */
+@keyframes drawLine {
+  0% {
+    transform: scaleX(0);
+    opacity: 0.2;
+  }
+  100% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+}
+
+@keyframes gentleFadeUp {
+  0% {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-draw-line {
+  animation: drawLine 0.9s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-gentle-fade {
+  animation: gentleFadeUp 0.5s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-draw-line,
+  .animate-gentle-fade,
+  .animate-spin,
+  .animate-pulse {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+.reduced-motion * {
+  animation-duration: 0.001ms !important;
+  transition-duration: 0.001ms !important;
+}
+
+/* Subtle luxury scrollbar */
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border-subtle);
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--accent);
+}

@@ -1,0 +1,258 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // Connection probe document
+    match /test/connection {
+      allow read: if true;
+    }
+
+    // Public user profiles (PII-isolated: no email or phone stored here)
+    match /publicUsers/{userId} {
+      allow read: if isSignedIn();
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && incoming().uid == request.auth.uid
+        && incoming().username is string
+        && incoming().username.size() >= 3
+        && incoming().username.size() <= 50
+        && incoming().displayName is string
+        && incoming().displayName.size() >= 1
+        && incoming().displayName.size() <= 100;
+      allow update: if isOwner(userId)
+        && incoming().uid == existing().uid;
+      allow delete: if isOwner(userId);
+    }
+
+    // Atomic username uniqueness registry
+    match /usernames/{username} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn()
+        && incoming().uid == request.auth.uid
+        && username.size() >= 3
+        && username.size() <= 50
+        && !exists(/databases/$(database)/documents/usernames/$(username));
+      allow delete: if isSignedIn() && existing().uid == request.auth.uid;
+    }
+
+    // Owner-only private user account data (PII, settings, blocked/muted lists, E2EE backup)
+    match /users/{userId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) && incoming().uid == request.auth.uid;
+      allow update: if isOwner(userId) && incoming().uid == existing().uid;
+      allow delete: if isOwner(userId);
+
+      match /contacts/{contactId} {
+        allow read, write: if isOwner(userId);
+      }
+    }
+
+    // Conversations & Messages
+    function isConvMember(convId) {
+      return isSignedIn() && request.auth.uid in get(/databases/$(database)/documents/conversations/$(convId)).data.participants;
+    }
+
+    function isConvAdmin(convData) {
+      return convData.participantRoles[request.auth.uid] in ['owner', 'admin'];
+    }
+
+    match /conversations/{conversationId} {
+      allow get: if isSignedIn() && (
+        resource == null || request.auth.uid in existing().participants
+      );
+      allow list: if isSignedIn() && request.auth.uid in existing().participants;
+      allow create: if isSignedIn()
+        && isValidId(conversationId)
+        && request.auth.uid in incoming().participants
+        && incoming().participants is list
+        && incoming().participants.size() >= 1
+        && incoming().participants.size() <= 100;
+      allow update: if isSignedIn() && (
+        // Existing participants can update messages metadata, typing, read state, or leave
+        (request.auth.uid in existing().participants && (
+          // Non-structural conversation updates (lastMessage, unreadCounts, typingUsers, pinned, groupKeys)
+          incoming().diff(existing()).affectedKeys().hasOnly(['lastMessage', 'lastMessageType', 'lastMessageSenderId', 'lastMessageTime', 'lastMessageEncrypted', 'unreadCounts', 'typingUsers', 'updatedAt', 'pinnedMessageId', 'pinnedMessageText', 'groupKeys', 'ephemeralSeconds']) ||
+          // Member leaving group
+          (existing().isGroup == true && !(request.auth.uid in incoming().participants) && existing().participants.size() - incoming().participants.size() == 1) ||
+          // Group info edit if allowed
+          (existing().isGroup == true && (isConvAdmin(existing()) || existing().whoCanEditInfo == 'all') && incoming().diff(existing()).affectedKeys().hasOnly(['groupName', 'groupDescription', 'groupPhotoURL', 'updatedAt'])) ||
+          // Admin operations (members, roles, permissions, inviteCode, joinRequests)
+          (existing().isGroup == true && isConvAdmin(existing()))
+        )) ||
+        // Joining a public/invited group via inviteCode when request includes valid inviteCode match
+        (existing().isGroup == true && existing().inviteCode is string && incoming().inviteCode == existing().inviteCode && request.auth.uid in incoming().participants && !(request.auth.uid in existing().participants))
+      );
+      allow delete: if isSignedIn()
+        && request.auth.uid in existing().participants
+        && (existing().isGroup == false || existing().participantRoles[request.auth.uid] == 'owner');
+
+      match /messages/{messageId} {
+        allow read: if isConvMember(conversationId);
+        allow create: if isConvMember(conversationId)
+          && isValidId(messageId)
+          && incoming().senderId == request.auth.uid
+          && incoming().conversationId == conversationId;
+        allow update: if isConvMember(conversationId) && (
+          // Sender editing or deleting for everyone
+          (existing().senderId == request.auth.uid && incoming().senderId == existing().senderId) ||
+          // Any participant reacting, voting in polls, marking delivered/read, pinning, or deleting for self
+          incoming().diff(existing()).affectedKeys().hasOnly(['reactions', 'pollVotes', 'deliveredTo', 'readBy', 'deletedFor', 'isPinned'])
+        );
+        allow delete: if isConvMember(conversationId) && existing().senderId == request.auth.uid;
+      }
+    }
+
+    // Group Invite Lookup (maps inviteCode -> conversationId so non-members can resolve invites)
+    match /groupInvites/{inviteCode} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && incoming().createdBy == request.auth.uid;
+      allow delete: if isSignedIn() && existing().createdBy == request.auth.uid;
+    }
+
+    // 24-hour Status Stories
+    match /statuses/{statusId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn()
+        && isValidId(statusId)
+        && incoming().userId == request.auth.uid;
+      allow update: if isSignedIn() && (
+        existing().userId == request.auth.uid ||
+        incoming().diff(existing()).affectedKeys().hasOnly(['viewers', 'reactions'])
+      );
+      allow delete: if isSignedIn() && existing().userId == request.auth.uid;
+    }
+
+    // Broadcast Channels
+    function isChannelAdmin(channelId) {
+      let ch = get(/databases/$(database)/documents/channels/$(channelId)).data;
+      return ch.ownerId == request.auth.uid || request.auth.uid in ch.adminUids;
+    }
+
+    match /channels/{channelId} {
+      allow read: if isSignedIn() && (
+        existing().isPublic == true ||
+        existing().ownerId == request.auth.uid ||
+        request.auth.uid in existing().adminUids ||
+        exists(/databases/$(database)/documents/channels/$(channelId)/subscribers/$(request.auth.uid))
+      );
+      allow create: if isSignedIn()
+        && isValidId(channelId)
+        && incoming().ownerId == request.auth.uid;
+      allow update: if isSignedIn() && (
+        existing().ownerId == request.auth.uid ||
+        request.auth.uid in existing().adminUids ||
+        incoming().diff(existing()).affectedKeys().hasOnly(['subscriberCount', 'updatedAt'])
+      );
+      allow delete: if isSignedIn() && existing().ownerId == request.auth.uid;
+
+      match /subscribers/{subscriberId} {
+        allow read: if isSignedIn();
+        allow create, delete: if isOwner(subscriberId);
+      }
+
+      match /posts/{postId} {
+        allow read: if isSignedIn();
+        allow create, delete: if isSignedIn() && isChannelAdmin(channelId);
+        allow update: if isSignedIn() && (
+          isChannelAdmin(channelId) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['reactions'])
+        );
+      }
+    }
+
+    // WebRTC Calls Signaling & Call History
+    match /calls/{callId} {
+      allow get, list: if isSignedIn() && request.auth.uid in existing().participants;
+      allow create: if isSignedIn()
+        && isValidId(callId)
+        && incoming().callerId == request.auth.uid
+        && request.auth.uid in incoming().participants;
+      allow update: if isSignedIn() && request.auth.uid in existing().participants;
+      allow delete: if isSignedIn() && existing().callerId == request.auth.uid;
+
+      match /candidates/{candidateId} {
+        allow read, write: if isSignedIn()
+          && request.auth.uid in get(/databases/$(database)/documents/calls/$(callId)).data.participants;
+      }
+    }
+
+    // User / Group / Channel Moderation Reports
+    match /reports/{reportId} {
+      allow create: if isSignedIn() && incoming().reporterId == request.auth.uid;
+      allow read, update, delete: if false;
+    }
+
+    // Shared Media Files & Chunks (persistent cross-container media storage)
+    function isValidMediaFile(data) {
+      return data.keys().hasAll(['id', 'ownerUid', 'mimeType', 'size', 'chunkCount', 'createdAt'])
+        && data.keys().hasOnly(['id', 'ownerUid', 'fileName', 'mimeType', 'size', 'chunkCount', 'inlineData', 'storagePath', 'createdAt'])
+        && data.id is string && data.id.size() >= 1 && data.id.size() <= 128
+        && data.ownerUid == request.auth.uid
+        && data.mimeType is string && data.mimeType.size() >= 1 && data.mimeType.size() <= 120
+        && data.size is int && data.size > 0 && data.size <= 52428800
+        && data.chunkCount is int && data.chunkCount >= 0 && data.chunkCount <= 125
+        && (!('inlineData' in data) || (data.inlineData is string && data.inlineData.size() <= 900000))
+        && (!('fileName' in data) || (data.fileName is string && data.fileName.size() <= 240))
+        && (!('storagePath' in data) || (data.storagePath is string && data.storagePath.size() <= 300))
+        && data.createdAt is int;
+    }
+
+    function isValidMediaChunk(data) {
+      return data.keys().hasAll(['mediaId', 'ownerUid', 'index', 'data', 'createdAt'])
+        && data.keys().hasOnly(['mediaId', 'ownerUid', 'index', 'data', 'createdAt'])
+        && data.mediaId is string && data.mediaId.size() >= 1 && data.mediaId.size() <= 128
+        && data.ownerUid == request.auth.uid
+        && data.index is int && data.index >= 0 && data.index < 125
+        && data.data is string && data.data.size() >= 1 && data.data.size() <= 900000
+        && data.createdAt is int;
+    }
+
+    match /mediaFiles/{mediaId} {
+      allow get: if isSignedIn();
+      allow list: if false;
+      allow create: if isSignedIn()
+        && isValidId(mediaId)
+        && incoming().id == mediaId
+        && isValidMediaFile(incoming());
+      allow update: if false;
+      allow delete: if isSignedIn() && existing().ownerUid == request.auth.uid;
+
+      match /chunks/{chunkId} {
+        allow get: if isSignedIn();
+        allow list: if false;
+        allow create: if isSignedIn()
+          && isValidId(chunkId)
+          && incoming().mediaId == mediaId
+          && isValidMediaChunk(incoming())
+          && get(/databases/$(database)/documents/mediaFiles/$(mediaId)).data.ownerUid == request.auth.uid;
+        allow update: if false;
+        allow delete: if isSignedIn() && existing().ownerUid == request.auth.uid;
+      }
+    }
+
+    // Default deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

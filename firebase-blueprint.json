@@ -1,0 +1,194 @@
+{
+  "entities": {
+    "PublicUser": {
+      "title": "PublicUser",
+      "description": "Public profile, presence, privacy preferences, and E2EE public key",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 100 },
+        "username": { "type": "string", "maxLength": 50, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "photoURL": { "type": "string", "maxLength": 100000 },
+        "bio": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["online", "offline", "away"] },
+        "lastSeen": { "type": "integer" },
+        "keyFingerprint": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "integer" }
+      },
+      "required": ["uid", "username", "displayName", "createdAt"]
+    },
+    "PrivateUser": {
+      "title": "PrivateUser",
+      "description": "Owner-only PII, settings, blocklist, muted items, and E2EE key backup",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 255 },
+        "phone": { "type": "string", "maxLength": 30 },
+        "username": { "type": "string", "maxLength": 50 },
+        "createdAt": { "type": "integer" }
+      },
+      "required": ["uid", "email", "createdAt"]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "Private 1-to-1 or group conversation",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "isGroup": { "type": "boolean" },
+        "groupName": { "type": "string", "maxLength": 100 },
+        "groupDescription": { "type": "string", "maxLength": 500 },
+        "lastMessage": { "type": "string", "maxLength": 1000 },
+        "lastMessageTime": { "type": "integer" },
+        "updatedAt": { "type": "integer" }
+      },
+      "required": ["id", "isGroup", "updatedAt"]
+    },
+    "Message": {
+      "title": "Message",
+      "description": "Encrypted or standard message inside a conversation",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "conversationId": { "type": "string", "maxLength": 128 },
+        "senderId": { "type": "string", "maxLength": 128 },
+        "text": { "type": "string", "maxLength": 5000 },
+        "cipherText": { "type": "string", "maxLength": 20000 },
+        "mediaType": { "type": "string", "enum": ["text", "image", "video", "audio", "document", "gif", "sticker", "poll", "location", "contact", "link", "system"] },
+        "createdAt": { "type": "integer" }
+      },
+      "required": ["id", "conversationId", "senderId", "createdAt"]
+    },
+    "StatusStory": {
+      "title": "StatusStory",
+      "description": "24-hour status story update",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "mediaType": { "type": "string", "enum": ["text", "image", "video"] },
+        "caption": { "type": "string", "maxLength": 500 },
+        "expiresAt": { "type": "integer" },
+        "createdAt": { "type": "integer" }
+      },
+      "required": ["id", "userId", "mediaType", "expiresAt", "createdAt"]
+    },
+    "Channel": {
+      "title": "Channel",
+      "description": "Broadcast channel",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 100 },
+        "description": { "type": "string", "maxLength": 500 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "isPublic": { "type": "boolean" },
+        "subscriberCount": { "type": "integer" },
+        "createdAt": { "type": "integer" }
+      },
+      "required": ["id", "name", "ownerId", "createdAt"]
+    },
+    "CallSession": {
+      "title": "CallSession",
+      "description": "WebRTC / LiveKit call signaling record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "callerId": { "type": "string", "maxLength": 128 },
+        "callType": { "type": "string", "enum": ["audio", "video"] },
+        "status": { "type": "string", "enum": ["ringing", "connecting", "connected", "ended", "rejected", "missed", "failed"] },
+        "createdAt": { "type": "integer" }
+      },
+      "required": ["id", "callerId", "callType", "status", "createdAt"]
+    },
+    "MediaFile": {
+      "title": "MediaFile",
+      "description": "Shared media file metadata and optional inline payload for small assets",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "fileName": { "type": "string", "maxLength": 240 },
+        "mimeType": { "type": "string", "maxLength": 120 },
+        "size": { "type": "integer" },
+        "chunkCount": { "type": "integer" },
+        "inlineData": { "type": "string", "maxLength": 900000 },
+        "storagePath": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "integer" }
+      },
+      "required": ["id", "ownerUid", "mimeType", "size", "chunkCount", "createdAt"]
+    },
+    "MediaChunk": {
+      "title": "MediaChunk",
+      "description": "Chunked base64 segment for larger uploaded media files",
+      "type": "object",
+      "properties": {
+        "mediaId": { "type": "string", "maxLength": 128 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "index": { "type": "integer" },
+        "data": { "type": "string", "maxLength": 900000 },
+        "createdAt": { "type": "integer" }
+      },
+      "required": ["mediaId", "ownerUid", "index", "data", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/publicUsers/{userId}": {
+      "schema": { "$ref": "PublicUser" },
+      "description": "Public user profiles and E2EE public keys"
+    },
+    "/usernames/{username}": {
+      "schema": { "$ref": "PublicUser" },
+      "description": "Atomic unique username registry"
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "PrivateUser" },
+      "description": "Owner-only private user account data and settings"
+    },
+    "/users/{userId}/contacts/{contactId}": {
+      "schema": { "$ref": "PublicUser" },
+      "description": "User's private contact list"
+    },
+    "/conversations/{conversationId}": {
+      "schema": { "$ref": "Conversation" },
+      "description": "1-to-1 and group conversations"
+    },
+    "/conversations/{conversationId}/messages/{messageId}": {
+      "schema": { "$ref": "Message" },
+      "description": "Conversation messages"
+    },
+    "/statuses/{statusId}": {
+      "schema": { "$ref": "StatusStory" },
+      "description": "24-hour status stories"
+    },
+    "/channels/{channelId}": {
+      "schema": { "$ref": "Channel" },
+      "description": "Broadcast channels"
+    },
+    "/channels/{channelId}/subscribers/{subscriberId}": {
+      "schema": { "$ref": "PublicUser" },
+      "description": "Channel subscriptions"
+    },
+    "/channels/{channelId}/posts/{postId}": {
+      "schema": { "$ref": "Message" },
+      "description": "Channel broadcast posts"
+    },
+    "/calls/{callId}": {
+      "schema": { "$ref": "CallSession" },
+      "description": "Call signaling and history"
+    },
+    "/calls/{callId}/candidates/{candidateId}": {
+      "schema": { "$ref": "CallSession" },
+      "description": "WebRTC ICE candidates"
+    },
+    "/mediaFiles/{mediaId}": {
+      "schema": { "$ref": "MediaFile" },
+      "description": "Shared uploaded media metadata and inline payloads"
+    },
+    "/mediaFiles/{mediaId}/chunks/{chunkId}": {
+      "schema": { "$ref": "MediaChunk" },
+      "description": "Chunked media payloads for larger files"
+    }
+  }
+}
